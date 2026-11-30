@@ -52,6 +52,11 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Test FM",()->startBridge(MediaBridgeService.ACTION_TEST_FM));
         addButton(buttons,"Test MP3",()->startBridge(MediaBridgeService.ACTION_TEST_MP3));
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
+        addButton(buttons,"Test CANBUS",()->new android.app.AlertDialog.Builder(this)
+                .setTitle("Eksperymentalny test CANBUS")
+                .setMessage("Tylko na postoju. Próba uruchomienia usługi QF bez roota. Nie zmienia konfiguracji i nie restartuje radia. Wynik wywołania nie potwierdza reinicjalizacji.")
+                .setNegativeButton("Anuluj",null)
+                .setPositiveButton("Testuj",(dialog,which)->testCanbus()).show());
         addButton(buttons,"Kopiuj",()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null && status!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KRUPAS diagnostyka",status.getText()));
@@ -76,6 +81,25 @@ public final class MainActivity extends Activity {
         try{Intent i=new Intent(this,MediaBridgeService.class);if(action!=null)i.setAction(action);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
         }catch(Exception ex){getSharedPreferences("krupas_diag",0).edit().putString("error","start: "+ex).apply();}
+    }
+    private void testCanbus(){
+        android.content.ComponentName target = new android.content.ComponentName(
+                "com.qf.vehicle","com.qf.vehicle.service.VehicleService");
+        String result;
+        try {
+            android.content.pm.ServiceInfo service=getPackageManager().getServiceInfo(target,0);
+            if(!service.enabled || !service.applicationInfo.enabled) result="USLUGA WYLACZONA";
+            else if(!service.exported) result="USLUGA NIEEKSPORTOWANA - bez roota brak dostepu";
+            else if(service.permission!=null && checkSelfPermission(service.permission)!=PackageManager.PERMISSION_GRANTED)
+                result="BRAK UPRAWNIENIA: "+service.permission;
+            else {
+                android.content.ComponentName started=startService(new Intent().setComponent(target));
+                result=started==null?"START ODRZUCONY":"START ZGLOSZONY - sprawdz zakladke MEDIA; reinicjalizacja niepotwierdzona";
+            }
+        } catch(PackageManager.NameNotFoundException e) {result="NIE ZNALEZIONO VehicleService";}
+        catch(RuntimeException e) {result="START NIEUDANY: "+e.getClass().getSimpleName();}
+        getSharedPreferences("krupas_diag",0).edit().putString("canbus_test",result).apply();
+        refresh();
     }
     private void requestPhone(){
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)
@@ -114,6 +138,7 @@ public final class MainActivity extends Activity {
                 "RADIO: "+d.getString("radio_status","BRAK")+"\n"+
                 "DAB+: "+d.getString("dab_status","BRAK")+"\n"+
                 "RDS DYNAMICZNY: "+d.getString("rds_status","BRAK")+"\n"+
+                "TEST CANBUS: "+d.getString("canbus_test","NIE WYKONANO")+"\n"+
                 AccessHealth.summary(this)+"\n"+
                 "AUTOSTART: "+d.getString("autostart","BRAK")+"\n"+
                 "HISTORIA DOSTĘPU (czas UTC ms / uptime ms):\n"+
