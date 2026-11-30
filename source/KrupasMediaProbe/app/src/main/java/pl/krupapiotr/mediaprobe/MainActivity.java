@@ -52,11 +52,11 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Test FM",()->startBridge(MediaBridgeService.ACTION_TEST_FM));
         addButton(buttons,"Test MP3",()->startBridge(MediaBridgeService.ACTION_TEST_MP3));
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
-        addButton(buttons,"Test CANBUS",()->new android.app.AlertDialog.Builder(this)
-                .setTitle("Eksperymentalny test CANBUS")
-                .setMessage("Tylko na postoju. Próba uruchomienia usługi QF bez roota. Nie zmienia konfiguracji i nie restartuje radia. Wynik wywołania nie potwierdza reinicjalizacji.")
+        addButton(buttons,"CANBUS – ustawienia",()->new android.app.AlertDialog.Builder(this)
+                .setTitle("Oryginalne ustawienia CANBUS")
+                .setMessage("Tylko na postoju. Otworzy oryginalny ekran QF. Sprawdź dotychczasową konfigurację Simple / Opel / Zafira 05–14 High i zatwierdź ją ręcznie. Aplikacja nie resetuje ustawień i nie klika automatycznie.")
                 .setNegativeButton("Anuluj",null)
-                .setPositiveButton("Testuj",(dialog,which)->testCanbus()).show());
+                .setPositiveButton("Otwórz",(dialog,which)->testCanbus()).show());
         addButton(buttons,"Kopiuj",()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null && status!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KRUPAS diagnostyka",status.getText()));
@@ -84,20 +84,21 @@ public final class MainActivity extends Activity {
     }
     private void testCanbus(){
         android.content.ComponentName target = new android.content.ComponentName(
-                "com.qf.vehicle","com.qf.vehicle.service.VehicleService");
+                "com.qf.vehicle","com.qf.vehicle.activities.CarTypeActivity");
         String result;
         try {
-            android.content.pm.ServiceInfo service=getPackageManager().getServiceInfo(target,0);
-            if(!service.enabled || !service.applicationInfo.enabled) result="USLUGA WYLACZONA";
-            else if(!service.exported) result="USLUGA NIEEKSPORTOWANA - bez roota brak dostepu";
-            else if(service.permission!=null && checkSelfPermission(service.permission)!=PackageManager.PERMISSION_GRANTED)
-                result="BRAK UPRAWNIENIA: "+service.permission;
+            android.content.pm.ActivityInfo info=getPackageManager().getActivityInfo(target,0);
+            if(!info.enabled || !info.applicationInfo.enabled) result="EKRAN QF WYLACZONY";
+            else if(!info.exported) result="EKRAN QF NIEEKSPORTOWANY";
+            else if(info.permission!=null && checkSelfPermission(info.permission)!=PackageManager.PERMISSION_GRANTED)
+                result="BRAK UPRAWNIENIA: "+info.permission;
             else {
-                android.content.ComponentName started=startService(new Intent().setComponent(target));
-                result=started==null?"START ODRZUCONY":"START ZGLOSZONY - sprawdz zakladke MEDIA; reinicjalizacja niepotwierdzona";
+                Intent intent=new Intent(Intent.ACTION_MAIN).setComponent(target);
+                startActivity(intent);
+                result="OTWARCIE EKRANU QF ZGLOSZONE / zatwierdz aktualna konfiguracje recznie; MEDIA do sprawdzenia";
             }
-        } catch(PackageManager.NameNotFoundException e) {result="NIE ZNALEZIONO VehicleService";}
-        catch(RuntimeException e) {result="START NIEUDANY: "+e.getClass().getSimpleName();}
+        } catch(PackageManager.NameNotFoundException e) {result="NIE ZNALEZIONO CarTypeActivity";}
+        catch(RuntimeException e) {result="OTWARCIE NIEUDANE: "+e.getClass().getSimpleName();}
         getSharedPreferences("krupas_diag",0).edit().putString("canbus_test",result).apply();
         refresh();
     }
