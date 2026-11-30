@@ -57,6 +57,17 @@ public final class MainActivity extends Activity {
                 .setMessage("Tylko na postoju. Otworzy oryginalny ekran QF. Sprawdź dotychczasową konfigurację Simple / Opel / Zafira 05–14 High i zatwierdź ją ręcznie. Aplikacja nie resetuje ustawień i nie klika automatycznie.")
                 .setNegativeButton("Anuluj",null)
                 .setPositiveButton("Otwórz",(dialog,which)->testCanbus()).show());
+        addButton(buttons,"CANBUS – reinicjalizuj",()->new android.app.AlertDialog.Builder(this)
+                .setTitle("Reinicjalizacja CANBUS")
+                .setMessage("Tylko na postoju. KMP otworzy ekran QF, sprawdzi Simple / Opel / Zafira / OP-SS-01 i zatwierdzi ten sam model. Nie zmieni innych opcji.")
+                .setNegativeButton("Anuluj",null)
+                .setPositiveButton("Uruchom",(dialog,which)->{
+                    if(!RadioAccessibilityService.isConnected()){
+                        getSharedPreferences("krupas_diag",0).edit().putString("canbus_test","AUTO: BRAK USLUGI DOSTEPNOSCI").apply();
+                        refresh();return;
+                    }
+                    testCanbus(true);
+                }).show());
         addButton(buttons,"Kopiuj",()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null && status!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KRUPAS diagnostyka",status.getText()));
@@ -82,7 +93,8 @@ public final class MainActivity extends Activity {
             if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
         }catch(Exception ex){getSharedPreferences("krupas_diag",0).edit().putString("error","start: "+ex).apply();}
     }
-    private void testCanbus(){
+    private void testCanbus(){testCanbus(false);}
+    private void testCanbus(boolean auto){
         android.content.ComponentName target = new android.content.ComponentName(
                 "com.qf.vehicle","com.qf.vehicle.activities.CarTypeActivity");
         String result;
@@ -94,11 +106,13 @@ public final class MainActivity extends Activity {
                 result="BRAK UPRAWNIENIA: "+info.permission;
             else {
                 Intent intent=new Intent(Intent.ACTION_MAIN).setComponent(target);
+                if(auto) CanbusAutoApply.arm(this);
                 startActivity(intent);
-                result="OTWARCIE EKRANU QF ZGLOSZONE / zatwierdz aktualna konfiguracje recznie; MEDIA do sprawdzenia";
+                result=auto?"AUTO: OTWARCIE EKRANU QF":"OTWARCIE EKRANU QF ZGLOSZONE / zatwierdz aktualna konfiguracje recznie; MEDIA do sprawdzenia";
             }
         } catch(PackageManager.NameNotFoundException e) {result="NIE ZNALEZIONO CarTypeActivity";}
         catch(RuntimeException e) {result="OTWARCIE NIEUDANE: "+e.getClass().getSimpleName();}
+        if(auto && !result.startsWith("AUTO:")) CanbusAutoApply.cancel();
         getSharedPreferences("krupas_diag",0).edit().putString("canbus_test",result).apply();
         refresh();
     }
