@@ -10,8 +10,8 @@ android {
         applicationId 'pl.krupapiotr.mediaprobe'
         minSdk 23
         targetSdk 32
-        versionCode 1323
-        versionName '1.3.22-CANBUS-OEM-SCREEN-TEST'
+        versionCode 1324
+        versionName '1.3.23-CANBUS-AUTO-APPLY-TEST'
     }
 
     buildTypes {
