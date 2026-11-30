@@ -21,6 +21,7 @@ import android.graphics.Typeface;
 public final class MainActivity extends Activity {
     private final Handler h=new Handler(Looper.getMainLooper());
     private TextView status;
+    private static boolean canbusTestRunning;
     private final Runnable tick=new Runnable(){@Override public void run(){refresh();h.postDelayed(this,1300);}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -54,7 +55,7 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
         addButton(buttons,"Test CANBUS",()->new android.app.AlertDialog.Builder(this)
                 .setTitle("Eksperymentalny test CANBUS")
-                .setMessage("Tylko na postoju. Próba uruchomienia usługi QF bez roota. Nie zmienia konfiguracji i nie restartuje radia. Wynik wywołania nie potwierdza reinicjalizacji.")
+                .setMessage("Tylko na postoju. Jednorazowy restart VehicleService bez roota. Funkcje OEM mogą chwilowo nie działać. Pozostań na postoju do sprawdzenia MEDIA i funkcji OEM. W razie problemu zatwierdź ręcznie dotychczasową konfigurację CANBUS.")
                 .setNegativeButton("Anuluj",null)
                 .setPositiveButton("Testuj",(dialog,which)->testCanbus()).show());
         addButton(buttons,"Kopiuj",()->{
@@ -82,24 +83,45 @@ public final class MainActivity extends Activity {
             if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
         }catch(Exception ex){getSharedPreferences("krupas_diag",0).edit().putString("error","start: "+ex).apply();}
     }
-    private void testCanbus(){
-        android.content.ComponentName target = new android.content.ComponentName(
-                "com.qf.vehicle","com.qf.vehicle.service.VehicleService");
-        String result;
-        try {
-            android.content.pm.ServiceInfo service=getPackageManager().getServiceInfo(target,0);
-            if(!service.enabled || !service.applicationInfo.enabled) result="USLUGA WYLACZONA";
-            else if(!service.exported) result="USLUGA NIEEKSPORTOWANA - bez roota brak dostepu";
-            else if(service.permission!=null && checkSelfPermission(service.permission)!=PackageManager.PERMISSION_GRANTED)
-                result="BRAK UPRAWNIENIA: "+service.permission;
-            else {
-                android.content.ComponentName started=startService(new Intent().setComponent(target));
-                result=started==null?"START ODRZUCONY":"START ZGLOSZONY - sprawdz zakladke MEDIA; reinicjalizacja niepotwierdzona";
-            }
-        } catch(PackageManager.NameNotFoundException e) {result="NIE ZNALEZIONO VehicleService";}
-        catch(RuntimeException e) {result="START NIEUDANY: "+e.getClass().getSimpleName();}
+    private void setCanbusTest(String result){
         getSharedPreferences("krupas_diag",0).edit().putString("canbus_test",result).apply();
         refresh();
+    }
+    private void testCanbus(){
+        if(canbusTestRunning)return;
+        final android.content.ComponentName target = new android.content.ComponentName(
+                "com.qf.vehicle","com.qf.vehicle.service.VehicleService");
+        final Intent intent = new Intent().setComponent(target);
+        final Context app = getApplicationContext();
+        try {
+            android.content.pm.ServiceInfo service=getPackageManager().getServiceInfo(target,0);
+            if(!service.enabled || !service.applicationInfo.enabled){
+                setCanbusTest("USLUGA WYLACZONA"); return;
+            }
+            if(!service.exported){
+                setCanbusTest("USLUGA NIEEKSPORTOWANA"); return;
+            }
+            if(service.permission!=null && checkSelfPermission(service.permission)!=PackageManager.PERMISSION_GRANTED){
+                setCanbusTest("BRAK UPRAWNIENIA: "+service.permission); return;
+            }
+            canbusTestRunning=true;
+            final boolean stopped=app.stopService(intent);
+            setCanbusTest("STOP="+stopped+" / OCZEKIWANIE NA START (1500 ms)");
+            new Handler(Looper.getMainLooper()).postDelayed(()->{
+                try {
+                    android.content.ComponentName started=app.startService(intent);
+                    setCanbusTest("STOP="+stopped+" / START="+(started!=null)
+                            +" / MEDIA I FUNKCJE OEM DO SPRAWDZENIA; reinicjalizacja niepotwierdzona");
+                } catch(RuntimeException e){
+                    setCanbusTest("STOP="+stopped+" / START BLAD: "+e.getClass().getSimpleName()
+                            +" / PRZYWROC RECZNIE CANBUS");
+                } finally {canbusTestRunning=false;}
+            },1500);
+        } catch(PackageManager.NameNotFoundException e){
+            canbusTestRunning=false;setCanbusTest("NIE ZNALEZIONO VehicleService");
+        } catch(RuntimeException e){
+            canbusTestRunning=false;setCanbusTest("STOP BLAD: "+e.getClass().getSimpleName());
+        }
     }
     private void requestPhone(){
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)
