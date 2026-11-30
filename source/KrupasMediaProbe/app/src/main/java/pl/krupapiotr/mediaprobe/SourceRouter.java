@@ -24,8 +24,14 @@ final class SourceRouter {
         if(s.matches("[\\s–—-]+"))return "";
         s=s.replaceAll("^(?:--+|––+|——+)\\s*","")
                 .replaceAll("\\s*(?:--+|––+|——+)$","")
-                .replaceAll("\\s+[-–—]$","").trim();
+                .replaceAll("(?:\\s+[-–—])+\\s*$","").trim();
         return s;
+    }
+
+    static boolean sameRadioLabel(String a, String b) {
+        String x=cleanRds(a).toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]+", "");
+        String y=cleanRds(b).toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]+", "");
+        return !x.isEmpty() && x.equals(y);
     }
 
     static boolean isPlaceholder(String value) {
