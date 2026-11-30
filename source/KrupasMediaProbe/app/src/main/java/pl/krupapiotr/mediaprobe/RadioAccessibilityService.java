@@ -186,44 +186,58 @@ public final class RadioAccessibilityService extends AccessibilityService {
         String previousFreq = pref.getString("freq", "");
         String previousStation = pref.getString("station", "");
         boolean tuned = !freq.isEmpty() && !freq.equals(previousFreq);
+        boolean packageChanged = !pkg.equals(pref.getString("pkg", ""));
+        boolean newStation = tuned || packageChanged;
 
         // The station name and the changing RDS line are separate fields.
         // The visible radio view is preferred over event-only labels: events
         // often begin with the currently changing RDS text.
         List<String> labels = new ArrayList<>();
-        for (String item : screenLabels)
+        for (String item : screenLabels) {
+            // NavRadio's numbered preset list is not the current RDS line.
+            if (!labels.isEmpty() && item.trim().matches("[0-9]{1,2}")) break;
             if (SourceRouter.validStation(item) && !item.equalsIgnoreCase("NavRadio+")
                     && !item.equalsIgnoreCase("NavRadio")) addUnique(labels, item);
+        }
         String station = "";
-        if (!tuned && !previousStation.isEmpty()) {
+        if (!newStation && !previousStation.isEmpty()) {
             for (String item : labels)
-                if (item.equalsIgnoreCase(previousStation)) { station = item; break; }
+                if (SourceRouter.sameRadioLabel(item, previousStation)) { station = previousStation; break; }
         }
         if (station.isEmpty() && !labels.isEmpty()) station = labels.get(0);
         String rds = "";
         for (String item : labels) {
-            if (!item.equalsIgnoreCase(station)) { rds = item; break; }
+            if (!SourceRouter.sameRadioLabel(item, station)) { rds = item; break; }
         }
         // Some radio builds expose the second line only in accessibility events.
         if (rds.isEmpty() && !station.isEmpty()) {
             for (String item : eventLabels) {
-                if (SourceRouter.validStation(item) && !item.equalsIgnoreCase(station)) {
+                if (SourceRouter.validStation(item) && !SourceRouter.sameRadioLabel(item, station)
+                        && !item.equalsIgnoreCase("NavRadio") && !item.equalsIgnoreCase("NavRadio+")) {
                     rds = item; break;
                 }
             }
         }
-        String resolvedStation = !station.isEmpty() ? station : (tuned ? "" : previousStation);
+        String resolvedStation = !station.isEmpty() ? station : (newStation ? "" : previousStation);
+        boolean stationChanged = !previousStation.isEmpty() && !resolvedStation.isEmpty()
+                && !SourceRouter.sameRadioLabel(previousStation, resolvedStation);
+        rds = SourceRouter.cleanRds(rds);
+        if (SourceRouter.sameRadioLabel(rds, resolvedStation)) rds = "";
 
         android.content.SharedPreferences.Editor e = pref.edit()
                 .putString("pkg", pkg)
                 .putString("nodes", strings.toString())
                 .putBoolean("visible", true)
-                .putString("station", resolvedStation)
-                .putString("rds", rds)
-                .putLong("rds_seen", rds.isEmpty() ? 0 : now);
+                .putString("station", resolvedStation);
+        if (newStation || stationChanged) {
+            // Require a fresh unambiguous observation after changing station.
+            e.remove("rds").remove("rds_seen");
+        } else if (!rds.isEmpty() && root != null && !freq.isEmpty()) {
+            e.putString("rds", rds).putLong("rds_seen", now);
+        }
+        // Empty samples do not erase text or extend its freshness.
         if (!freq.isEmpty()) e.putString("freq", freq);
-        // Do not keep radiotext from the station tuned previously.
-        if (tuned && rds.isEmpty()) e.remove("rds");
+        else if (packageChanged) e.remove("freq");
         if (!freq.isEmpty() || !station.isEmpty() ||
                 (!previousFreq.isEmpty() || !previousStation.isEmpty()) && root != null) {
             e.putLong("seen", now);
