@@ -186,7 +186,7 @@ public final class MediaBridgeService extends Service {
             radioLive = true;
             // Prefer actual radio session/notification data. Do not reuse UI
             // metadata indefinitely or associate another radio's screen with it.
-            station = !media.title.isEmpty() ? media.title :
+            station = !media.title.isEmpty() ? SourceRouter.cleanRds(media.title) :
                     (now >= radioSeen && now - radioSeen <= 25000 &&
                      media.pkg.equals(radio.getString("pkg", "")) ? station : "");
         }
@@ -194,7 +194,7 @@ public final class MediaBridgeService extends Service {
         // Prefer fresh RDS from the same radio over the fixed station label.
         boolean rdsCurrent = radioLive && rdsSeen > 0 && now >= rdsSeen &&
                 now - rdsSeen <= 25000 && !screenRds.isEmpty() &&
-                !screenRds.equalsIgnoreCase(station) &&
+                !SourceRouter.sameRadioLabel(screenRds, station) &&
                 (media.pkg.isEmpty() || media.pkg.equals(radio.getString("pkg", "")));
         diag("rds_status", "station=" + station + " / rds=" + screenRds +
                 " / active=" + rdsCurrent + " / age=" + (rdsSeen == 0 ? -1 : now - rdsSeen));
@@ -245,8 +245,9 @@ public final class MediaBridgeService extends Service {
                 audio.mode,audio.sco,audio.voicePlayback,phoneWindow);
         MediaProbeNotificationService.CallSnapshot notificationCall =
                 MediaProbeNotificationService.activeCall(this);
+        // A number in a BT window is identity evidence, not a call by itself.
         boolean callConfirmed = hfpActive || localCall || uiCall ||
-                audioCandidate || callerEvidence || notificationCall.active;
+                audioCandidate || notificationCall.active;
         diag("call_notification",notificationCall.active?
                 "AKTYWNE / pkg="+notificationCall.pkg+" / numer="+notificationCall.hasNumber:
                 "BRAK");
@@ -256,7 +257,6 @@ public final class MediaBridgeService extends Service {
         boolean ongoingCall = callTracker.update(now,callConfirmed,endAt);
         String evidence = hfpActive ? "HFP" : localCall ? "TELEFONIA" :
                 uiCall ? "OKNO ROZMOWY" : audioCandidate ? "AUDIO BT" :
-                callerEvidence ? "OKNO BT + NUMER" :
                 notificationCall.active ? "POWIADOMIENIE ROZMOWY" : "BRAK";
         diag("audio_status",(audio==null?"NIEDOSTEPNE":audio.status())+
                 " / oknoBT="+phoneWindow+" / probka="+audioCandidate+
@@ -283,7 +283,7 @@ public final class MediaBridgeService extends Service {
             String number=PhoneUiDetector.firstNumber(
                     hfpActive?hfp.display():"",
                     uiCall?phoneUi.getString("display",""):"",
-                    callerEvidence?phoneUi.getString("caller_hint",""):"",
+                    callerEvidence && phoneWindow?phoneUi.getString("caller_hint",""):"",
                     notificationCall.active?notificationCall.display:"");
             // Never show a number during ringing/dialing, and never reuse
             // a number from an earlier call as the new caller's identity.
@@ -311,10 +311,11 @@ public final class MediaBridgeService extends Service {
             diag("route",testCall?"TELEFON / TEST":
                     "TELEFON / "+(callConfirmed?evidence:"PODTRZYMANIE"));
             if(ble.ready()&&(!phoneDisplayed||!display.equals(lastPhoneText)||
-                    now-lastPhoneSent>=10000)){
+                    now-lastPhoneSent>=5000)){
                 ble.send("PHONE:"+display);
                 lastPhoneText=display;
                 phoneDisplayed=true;
+                phoneClearPending=false;
                 lastPhoneSent=now;
             }
             return;
