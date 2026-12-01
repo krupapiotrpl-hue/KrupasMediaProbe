@@ -2,7 +2,7 @@ package pl.krupapiotr.mediaprobe;
 
 /** Keeps the last valid FM RDS text for the active station and prioritizes it. */
 final class StationRdsRotator {
-    private static final long RDS_MS = 15000L;
+    private static final long RDS_MS = 10000L;
     private static final long CYCLE_MS = 20000L;
     private long startedAt = -1L;
     private String stationKey = "";

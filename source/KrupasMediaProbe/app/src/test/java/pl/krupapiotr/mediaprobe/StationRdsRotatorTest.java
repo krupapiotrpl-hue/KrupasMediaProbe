@@ -4,11 +4,11 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class StationRdsRotatorTest {
-    @Test public void startsWithRdsAndUsesSeventyFivePercentOfCycle() {
+    @Test public void startsWithRdsAndUsesHalfOfCycle() {
         StationRdsRotator r = new StationRdsRotator();
         assertEquals("RDS", r.select(100000L,"102.5","STACJA","RDS"));
-        assertEquals("RDS", r.select(114999L,"102.5","STACJA","RDS"));
-        assertEquals("STACJA", r.select(115000L,"102.5","STACJA","RDS"));
+        assertEquals("RDS", r.select(109999L,"102.5","STACJA","RDS"));
+        assertEquals("STACJA", r.select(110000L,"102.5","STACJA","RDS"));
         assertEquals("STACJA", r.select(119999L,"102.5","STACJA","RDS"));
         assertEquals("RDS", r.select(120000L,"102.5","STACJA","RDS"));
     }

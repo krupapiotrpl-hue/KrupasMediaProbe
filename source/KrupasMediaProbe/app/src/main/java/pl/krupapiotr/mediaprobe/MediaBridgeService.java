@@ -211,7 +211,7 @@ public final class MediaBridgeService extends Service {
                 media.state, radioLive, radioVisible);
         boolean preferRadio = !preferDab && radioLive && !playingSession;
         // When NavRadio+ provides a custom station label and live RDS, show
-        // RDS for fifteen seconds, then the label for five seconds.
+        // RDS for ten seconds, then the label for ten seconds.
         // Keep the existing BLE RDS: protocol and the unchanged FM frequency line.
         String radioText;
         if (preferRadio) {
