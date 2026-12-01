@@ -58,6 +58,7 @@ public final class MediaBridgeService extends Service {
     private boolean radioSessionStopped;
     // Only affects FM text; all other source routing remains unchanged.
     private final StationRdsRotator stationRdsRotator = new StationRdsRotator();
+    private long fmInactiveAt;
     private final Runnable loop=new Runnable(){@Override public void run(){
         try{refresh();}catch(Exception e){diag("error",e.toString());}
         h.postDelayed(this,1500);
@@ -210,14 +211,15 @@ public final class MediaBridgeService extends Service {
                 media.state, radioLive, radioVisible);
         boolean preferRadio = !preferDab && radioLive && !playingSession;
         // When NavRadio+ provides a custom station label and live RDS, show
-        // the label for five seconds and the RDS text for five seconds.
+        // RDS for fifteen seconds, then the label for five seconds.
         // Keep the existing BLE RDS: protocol and the unchanged FM frequency line.
         String radioText;
         if (preferRadio) {
-            radioText = stationRdsRotator.select(now, freq, station,
-                    rdsCurrent ? screenRds : "");
+            radioText = stationRdsRotator.select(now, radio.getString("pkg", "") + "|" + freq, station,
+                    rdsCurrent && rdsSeen > fmInactiveAt ? screenRds : "");
         } else {
             stationRdsRotator.reset();
+            fmInactiveAt = now;
             radioText = rdsCurrent ? screenRds : station;
         }
         diag("dab_status", (preferDab ? "AKTYWNE" : "NIEAKTYWNE") + " / " +

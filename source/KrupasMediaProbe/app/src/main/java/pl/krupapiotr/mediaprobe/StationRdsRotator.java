@@ -1,32 +1,39 @@
 package pl.krupapiotr.mediaprobe;
 
-/** Keeps FM station and RDS in separate, alternating five-second slots. */
+/** Keeps the last valid FM RDS text for the active station and prioritizes it. */
 final class StationRdsRotator {
-    private static final long SLOT_MS = 5000L;
-    private long startedAt;
-    private String frequency = "";
+    private static final long RDS_MS = 15000L;
+    private static final long CYCLE_MS = 20000L;
+    private long startedAt = -1L;
+    private String stationKey = "";
     private String stationName = "";
+    private String lastRds = "";
 
-    String select(long now, String freq, String station, String rds) {
+    String select(long now, String key, String station, String rds) {
         final String name = station == null ? "" : station.trim();
         final String text = rds == null ? "" : rds.trim();
-        final String frequencyNow = freq == null ? "" : freq;
-        if (name.isEmpty() || text.isEmpty() || name.equalsIgnoreCase(text)) {
+        final String keyNow = key == null ? "" : key;
+        if (!keyNow.equals(stationKey)
+                || (!name.isEmpty() && !stationName.isEmpty()
+                    && !name.equalsIgnoreCase(stationName))
+                || (startedAt >= 0L && now < startedAt)) {
             reset();
-            return !text.isEmpty() ? text : name;
         }
-        if (startedAt == 0 || now < startedAt || !frequencyNow.equals(frequency)
-                || !name.equals(stationName)) {
-            startedAt = now;
-            frequency = frequencyNow;
-            stationName = name;
+        stationKey = keyNow;
+        if (!name.isEmpty()) stationName = name;
+        if (!text.isEmpty() && !text.equalsIgnoreCase(stationName)) {
+            lastRds = text;
+            if (startedAt < 0L) startedAt = now;
         }
-        return ((now - startedAt) / SLOT_MS) % 2L == 0L ? name : text;
+        if (lastRds.isEmpty() || lastRds.equalsIgnoreCase(stationName)) return stationName;
+        if (stationName.isEmpty()) return lastRds;
+        return (now - startedAt) % CYCLE_MS < RDS_MS ? lastRds : stationName;
     }
 
     void reset() {
-        startedAt = 0;
-        frequency = "";
+        startedAt = -1L;
+        stationKey = "";
         stationName = "";
+        lastRds = "";
     }
 }
