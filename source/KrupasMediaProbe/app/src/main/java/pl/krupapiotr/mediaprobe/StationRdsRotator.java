@@ -30,6 +30,11 @@ final class StationRdsRotator {
         return (now - startedAt) % CYCLE_MS < RDS_MS ? lastRds : stationName;
     }
 
+    void expireRds() {
+        lastRds = "";
+        startedAt = -1L;
+    }
+
     void reset() {
         startedAt = -1L;
         stationKey = "";
