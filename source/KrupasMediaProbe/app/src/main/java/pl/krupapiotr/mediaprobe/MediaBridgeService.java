@@ -190,8 +190,8 @@ public final class MediaBridgeService extends Service {
             radioLive = true;
             // Prefer actual radio session/notification data. Do not reuse UI
             // metadata indefinitely or associate another radio's screen with it.
-            station = !media.title.isEmpty() ? SourceRouter.cleanRds(media.title) :
-                    (media.pkg.equals(radio.getString("pkg", "")) ? station : "");
+            station = media.pkg.equals(radio.getString("pkg", "")) && !station.isEmpty()
+                    ? station : SourceRouter.cleanRds(media.title);
         }
 
         // Keep recently confirmed FM through missing UI samples, but yield to a
@@ -208,9 +208,9 @@ public final class MediaBridgeService extends Service {
 
         // Prefer fresh RDS from the same radio over the fixed station label.
         boolean rdsCurrent = radioLive && rdsSeen > 0 && now >= rdsSeen &&
-                now - rdsSeen <= 25000 && !screenRds.isEmpty() &&
+                now - rdsSeen <= FmHoldPolicy.GRACE_MS && !screenRds.isEmpty() &&
                 !SourceRouter.sameRadioLabel(screenRds, station) &&
-                (media.pkg.isEmpty() || media.pkg.equals(radio.getString("pkg", "")));
+                (!media.radio || media.pkg.equals(radio.getString("pkg", "")));
         diag("rds_status", "station=" + station + " / rds=" + screenRds +
                 " / active=" + rdsCurrent + " / age=" + (rdsSeen == 0 ? -1 : now - rdsSeen));
         diag("media_status", media.pkg + " / " + media.title + " / " + media.state);
@@ -229,6 +229,8 @@ public final class MediaBridgeService extends Service {
         // Keep the existing BLE RDS: protocol and the unchanged FM frequency line.
         String radioText;
         if (preferRadio) {
+            if (rdsSeen <= fmInactiveAt || now < rdsSeen || now - rdsSeen > FmHoldPolicy.GRACE_MS)
+                stationRdsRotator.expireRds();
             radioText = stationRdsRotator.select(now, radio.getString("pkg", "") + "|" + freq, station,
                     rdsCurrent && rdsSeen > fmInactiveAt ? screenRds : "");
         } else {
