@@ -204,6 +204,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
             for (String item : labels)
                 if (SourceRouter.sameRadioLabel(item, previousStation)) { station = previousStation; break; }
         }
+        if (station.isEmpty() && !newStation && !previousStation.isEmpty() && labels.size() <= 1)
+            station = previousStation;
         if (station.isEmpty() && !labels.isEmpty()) station = labels.get(0);
         String rds = "";
         for (String item : labels) {
@@ -232,7 +234,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
         if (newStation || stationChanged) {
             // Require a fresh unambiguous observation after changing station.
             e.remove("rds").remove("rds_seen");
-        } else if (!rds.isEmpty() && root != null && !freq.isEmpty()) {
+        }
+        if (!rds.isEmpty() && root != null && (!freq.isEmpty() || (!newStation && !previousFreq.isEmpty()))) {
             e.putString("rds", rds).putLong("rds_seen", now);
         }
         // Empty samples do not erase text or extend its freshness.
