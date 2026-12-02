@@ -36,6 +36,15 @@ public class StationRdsRotatorTest {
         assertEquals("STACJA 3", r.select(106000L,"other|101.0","STACJA 3",""));
     }
 
+    @Test public void expiryClearsRdsButKeepsStationAndRestartsRotation() {
+        StationRdsRotator r = new StationRdsRotator();
+        assertEquals("RDS", r.select(1000L,"radio|100.0","STACJA","RDS"));
+        r.expireRds();
+        assertEquals("STACJA", r.select(122000L,"radio|100.0","STACJA",""));
+        assertEquals("NOWY", r.select(123000L,"radio|100.0","STACJA","NOWY"));
+        assertEquals("STACJA", r.select(133000L,"radio|100.0","STACJA",""));
+    }
+
     @Test public void showsOnlyAvailableTextWithoutDuplicates() {
         StationRdsRotator r = new StationRdsRotator();
         assertEquals("SAM RDS", r.select(100000L,"98.4","","SAM RDS"));
