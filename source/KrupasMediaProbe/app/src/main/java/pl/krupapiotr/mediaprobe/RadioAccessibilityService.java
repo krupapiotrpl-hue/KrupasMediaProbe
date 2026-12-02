@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * Passive OEM FM/RDS and MP3 reader for K706.
  * Refreshes the visible radio window even when Android does not send text events.
- * Radio/phone reading is passive. A separately armed CANBUS test can click validated QF controls.
+ * Radio/phone reading is passive.
  */
 public final class RadioAccessibilityService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -44,7 +44,6 @@ public final class RadioAccessibilityService extends AccessibilityService {
                         capture(pkg, null, root);
                     }
                 }
-                CanbusAutoApply.poll(RadioAccessibilityService.this);
                 scanPhoneWindows(null);
                 lastSample = android.os.SystemClock.elapsedRealtime();
                 sampleError = "";
@@ -74,7 +73,6 @@ public final class RadioAccessibilityService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
         String pkg = event.getPackageName().toString();
-        if ("com.qf.vehicle".equals(pkg)) CanbusAutoApply.poll(this);
         // On some K706 firmware standby does not broadcast BOOT_COMPLETED.
         // A newly visible music window can request the already-idempotent service.
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&

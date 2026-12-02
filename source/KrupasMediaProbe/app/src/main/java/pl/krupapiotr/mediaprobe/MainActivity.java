@@ -2,7 +2,6 @@ package pl.krupapiotr.mediaprobe;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -11,7 +10,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.HorizontalScrollView;
@@ -27,16 +25,6 @@ public final class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setPadding(24,12,24,12);root.setOrientation(LinearLayout.VERTICAL);
         TextView heading=new TextView(this);heading.setText("KRUPAS MEDIA PRO " + getAppVersion() + " • K706");
         heading.setTextSize(24);heading.setTypeface(Typeface.DEFAULT_BOLD);root.addView(heading);
-        TextView hint=new TextView(this);hint.setText("FM / MP3 / DAB-Z: powiadomienia. DAB+: przygotowany protokół DAB dla przyszłego firmware ESP.");
-        hint.setTextSize(18);root.addView(hint);
-        CheckBox dabNative=new CheckBox(this);
-        dabNative.setText("DAB+ D| (włącz dopiero po aktualizacji ESP; teraz M|)");
-        dabNative.setTextSize(16);
-        dabNative.setChecked(getSharedPreferences("krupas_settings",0)
-                .getBoolean("dab_native_protocol",false));
-        dabNative.setOnCheckedChangeListener((button,checked)->getSharedPreferences("krupas_settings",0)
-                .edit().putBoolean("dab_native_protocol",checked).apply());
-        root.addView(dabNative);
         HorizontalScrollView buttonsScroll=new HorizontalScrollView(this);
         buttonsScroll.setHorizontalScrollBarEnabled(true);
         buttonsScroll.setFillViewport(true);
@@ -52,22 +40,6 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Test FM",()->startBridge(MediaBridgeService.ACTION_TEST_FM));
         addButton(buttons,"Test MP3",()->startBridge(MediaBridgeService.ACTION_TEST_MP3));
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
-        addButton(buttons,"CANBUS – ustawienia",()->new android.app.AlertDialog.Builder(this)
-                .setTitle("Oryginalne ustawienia CANBUS")
-                .setMessage("Tylko na postoju. Otworzy oryginalny ekran QF. Sprawdź dotychczasową konfigurację Simple / Opel / Zafira 05–14 High i zatwierdź ją ręcznie. Aplikacja nie resetuje ustawień i nie klika automatycznie.")
-                .setNegativeButton("Anuluj",null)
-                .setPositiveButton("Otwórz",(dialog,which)->testCanbus()).show());
-        addButton(buttons,"CANBUS – reinicjalizuj",()->new android.app.AlertDialog.Builder(this)
-                .setTitle("Reinicjalizacja CANBUS")
-                .setMessage("Tylko na postoju. KMP otworzy ekran QF, sprawdzi Simple / Opel / Zafira / OP-SS-01 i zatwierdzi ten sam model. Nie zmieni innych opcji.")
-                .setNegativeButton("Anuluj",null)
-                .setPositiveButton("Uruchom",(dialog,which)->{
-                    if(!RadioAccessibilityService.isConnected()){
-                        getSharedPreferences("krupas_diag",0).edit().putString("canbus_test","AUTO: BRAK USLUGI DOSTEPNOSCI").apply();
-                        refresh();return;
-                    }
-                    testCanbus(true);
-                }).show());
         addButton(buttons,"Kopiuj",()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null && status!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KRUPAS diagnostyka",status.getText()));
@@ -92,29 +64,6 @@ public final class MainActivity extends Activity {
         try{Intent i=new Intent(this,MediaBridgeService.class);if(action!=null)i.setAction(action);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
         }catch(Exception ex){getSharedPreferences("krupas_diag",0).edit().putString("error","start: "+ex).apply();}
-    }
-    private void testCanbus(){testCanbus(false);}
-    private void testCanbus(boolean auto){
-        android.content.ComponentName target = new android.content.ComponentName(
-                "com.qf.vehicle","com.qf.vehicle.activities.CarTypeActivity");
-        String result;
-        try {
-            android.content.pm.ActivityInfo info=getPackageManager().getActivityInfo(target,0);
-            if(!info.enabled || !info.applicationInfo.enabled) result="EKRAN QF WYLACZONY";
-            else if(!info.exported) result="EKRAN QF NIEEKSPORTOWANY";
-            else if(info.permission!=null && checkSelfPermission(info.permission)!=PackageManager.PERMISSION_GRANTED)
-                result="BRAK UPRAWNIENIA: "+info.permission;
-            else {
-                Intent intent=new Intent(Intent.ACTION_MAIN).setComponent(target);
-                if(auto) CanbusAutoApply.arm(this);
-                startActivity(intent);
-                result=auto?"AUTO: OTWARCIE EKRANU QF":"OTWARCIE EKRANU QF ZGLOSZONE / zatwierdz aktualna konfiguracje recznie; MEDIA do sprawdzenia";
-            }
-        } catch(PackageManager.NameNotFoundException e) {result="NIE ZNALEZIONO CarTypeActivity";}
-        catch(RuntimeException e) {result="OTWARCIE NIEUDANE: "+e.getClass().getSimpleName();}
-        if(auto && !result.startsWith("AUTO:")) CanbusAutoApply.cancel();
-        getSharedPreferences("krupas_diag",0).edit().putString("canbus_test",result).apply();
-        refresh();
     }
     private void requestPhone(){
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)
@@ -153,7 +102,7 @@ public final class MainActivity extends Activity {
                 "RADIO: "+d.getString("radio_status","BRAK")+"\n"+
                 "DAB+: "+d.getString("dab_status","BRAK")+"\n"+
                 "RDS DYNAMICZNY: "+d.getString("rds_status","BRAK")+"\n"+
-                "TEST CANBUS: "+d.getString("canbus_test","NIE WYKONANO")+"\n"+
+                "PODTRZYMANIE FM: "+d.getString("fm_hold","BRAK")+"\n"+
                 AccessHealth.summary(this)+"\n"+
                 "AUTOSTART: "+d.getString("autostart","BRAK")+"\n"+
                 "HISTORIA DOSTĘPU (czas UTC ms / uptime ms):\n"+

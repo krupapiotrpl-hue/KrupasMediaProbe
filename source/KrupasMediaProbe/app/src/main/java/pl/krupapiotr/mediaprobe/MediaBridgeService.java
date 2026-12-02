@@ -59,6 +59,7 @@ public final class MediaBridgeService extends Service {
     // Only affects FM text; all other source routing remains unchanged.
     private final StationRdsRotator stationRdsRotator = new StationRdsRotator();
     private long fmInactiveAt;
+    private final FmHoldPolicy fmHold = new FmHoldPolicy();
     private final Runnable loop=new Runnable(){@Override public void run(){
         try{refresh();}catch(Exception e){diag("error",e.toString());}
         h.postDelayed(this,1500);
@@ -73,6 +74,8 @@ public final class MediaBridgeService extends Service {
             phoneDisplayed=false;lastPhoneSent=0;lastPhoneText="";
             phoneClearPending=true;
             diag("connect",""+System.currentTimeMillis());
+            h.removeCallbacks(loop);
+            h.post(loop);
         });
         ble.start();
         phone=new PhoneCallMonitor(this);
@@ -188,9 +191,20 @@ public final class MediaBridgeService extends Service {
             // Prefer actual radio session/notification data. Do not reuse UI
             // metadata indefinitely or associate another radio's screen with it.
             station = !media.title.isEmpty() ? SourceRouter.cleanRds(media.title) :
-                    (now >= radioSeen && now - radioSeen <= 25000 &&
-                     media.pkg.equals(radio.getString("pkg", "")) ? station : "");
+                    (media.pkg.equals(radio.getString("pkg", "")) ? station : "");
         }
+
+        // Keep recently confirmed FM through missing UI samples, but yield to a
+        // positive stop or a different media source. A bounded fallback covers
+        // NavRadio builds without background session/notification evidence.
+        final boolean otherSource = !media.radio && (media.dab || !media.title.isEmpty());
+        final boolean stopped = radioSessionStopped && !media.radio;
+        final long uptime = SystemClock.elapsedRealtime();
+        final boolean fmRetained = fmHold.update(uptime, radioLive, stopped, otherSource);
+        if (fmRetained && !radioLive) radioLive = true;
+        diag("fm_hold", stopped ? "STOP SESJI" : otherSource ? "INNE ZRODLO" :
+                fmRetained ? "PODTRZYMANIE / brak nowych danych UI" :
+                radioLive ? "AKTYWNE FM" : "BRAK POTWIERDZENIA FM");
 
         // Prefer fresh RDS from the same radio over the fixed station label.
         boolean rdsCurrent = radioLive && rdsSeen > 0 && now >= rdsSeen &&
@@ -341,17 +355,14 @@ public final class MediaBridgeService extends Service {
         // After reconnection the ready callback resets all caches.
         if (!ble.ready()) return;
 
-        final boolean nativeDab = getSharedPreferences("krupas_settings",0)
-                .getBoolean("dab_native_protocol",false);
-        // Prepare the native D| protocol now; default to TITLE: for current ESP 1.9x17.
-        // Switching the UI toggle later enables DAB:TEXT without another Android update.
+        // Native DAB protocol is now permanent; no test-mode preference.
         if (!preferDab && !oldDab.isEmpty()) {
             ble.send("DAB:STOP");
             ble.send("MEDIA:STOP");
             oldDab=""; sentDab=0;
             oldMedia=""; oldMediaSource=""; sentMedia=0;
         }
-        String outgoingSource = preferDab ? (nativeDab ? "DAB" : "MP3") :
+        String outgoingSource = preferDab ? "DAB" :
                 preferRadio ? "FM" : !media.title.isEmpty() ?
                 (SourceRouter.isYouTubePackage(media.pkg) ? "YT" : "MP3") : "OFF";
         java.util.List<String> sourceCommands = sourceAnnouncement.commands(
@@ -369,8 +380,7 @@ public final class MediaBridgeService extends Service {
                 oldFreq=oldStation=""; sentRadio=sentStation=0;
             }
             if (!media.title.equals(oldDab) || now-sentDab >= 10000) {
-                // For 1.9x17 TITLE becomes M|. Future ESP DAB:TEXT becomes D|.
-                ble.send(nativeDab ? "DAB:TEXT:" + media.title : "TITLE:" + media.title);
+                ble.send("DAB:TEXT:" + media.title);
                 oldDab=media.title; oldMedia=media.title; oldMediaSource="DAB"; sentDab=sentMedia=now;
             }
         }
@@ -400,9 +410,13 @@ public final class MediaBridgeService extends Service {
                 ble.send("RDS:" + radioText);
                 oldStation = radioText;
                 sentStation = now;
-            } else if (radioText.isEmpty() && !oldStation.isEmpty()) {
-                ble.send("CLEAR:RDS");
-                oldStation = "";
+            } else if (radioText.isEmpty() && !oldStation.isEmpty() && !frequencyChanged) {
+                // An empty observation is not a station stop. Keep the last
+                // valid text until a retune, source switch or positive stop.
+                if (now - sentStation >= 10000) {
+                    ble.send("RDS:" + oldStation);
+                    sentStation = now;
+                }
             }
         }
         else if (!media.title.isEmpty()) {
@@ -423,7 +437,7 @@ public final class MediaBridgeService extends Service {
             }
         }
         else {
-            // Stop immediately once all live music sources have disappeared.
+            // Stop once there is no live source and the FM hold has expired.
             if (!oldMedia.isEmpty()) {
                 ble.send("MEDIA:STOP");
                 oldMedia = "";
