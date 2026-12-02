@@ -50,7 +50,8 @@ final class SourceRouter {
             if (t.isEmpty() || isPlaceholder(t)) continue;
             String u = t.toUpperCase(Locale.ROOT);
             if (u.equals("RADIO") || u.equals("NAVRADIO") || u.equals("NAVRADIO+") ||
-                    u.equals("NAVRADIO PLUS") || u.equals("FM")) continue;
+                    u.equals("NAVRADIO PLUS") || u.equals("FM") || u.equals("MHZ") ||
+                    u.equals("RADIO FM") || u.equals("FM RADIO")) continue;
             if (t.matches("(?i)^(?:FM\\s*)?[0-9]+(?:[.,][0-9]+)?(?:\\s*MHz)?$")) continue;
             boolean duplicate = false;
             for (String part : parts) if (part.equalsIgnoreCase(t)) duplicate = true;
@@ -138,10 +139,11 @@ final class SourceRouter {
         String u = s.toUpperCase(Locale.ROOT);
         if (!u.matches(".*[\\p{L}].*")) return false;
         if (u.equals("RADIO") || u.equals("FM") || u.equals("RADIO FM") || u.equals("FM RADIO") ||
+                u.equals("MHZ") || u.equals("FM MHZ") || u.equals("TA") || u.equals("AF") ||
                 u.equals("TODO") || u.equals("TRYB") || u.equals("PROGRAMY") ||
                 u.equals("EQUALIZER") || u.equals("USTAWIENIA") || u.equals("BRAK") ||
                 u.equals("NONE") || u.equals("NULL") || u.equals("UNKNOWN")) return false;
-        if (u.matches(".*\\b(?:AM|MHz|RDS|BAND|SCAN|EQ|STEREO|MONO|PTY|ST|LOC|DX|NEXT|PREV|SETTINGS|HOME|MENU|MP3|USB|BT|PLAY|PAUSE|STOP|MUTE|AUTO|SEARCH)\\b.*") && u.length() < 13) return false;
+        if (u.matches(".*\\b(?:AM|MHZ|RDS|BAND|SCAN|EQ|STEREO|MONO|PTY|ST|LOC|DX|NEXT|PREV|SETTINGS|HOME|MENU|MP3|USB|BT|PLAY|PAUSE|STOP|MUTE|AUTO|SEARCH)\\b.*") && u.length() < 13) return false;
         if (u.contains("USTAWIEN") || u.contains("CZĘSTOTLIW") || u.contains("PRZEŁĄCZ") ||
                 u.contains("GŁOŚNO") || u.contains("POPRZEDNI") || u.contains("NASTĘPNY") ||
                 u.contains("PRESET") || u.contains("EQUALIZER") ||
@@ -149,7 +151,9 @@ final class SourceRouter {
                 u.contains("ULUBIONE") || u.contains("LISTA STACJI")) return false;
         int letters = 0, digits = 0;
         for (int i=0;i<s.length();i++) { if(Character.isLetter(s.charAt(i)))letters++; if(Character.isDigit(s.charAt(i)))digits++; }
-        return letters >= 3 && digits < letters;
+        // Short, decorated RDS such as >>SK<< is real broadcast text, not a control.
+        boolean decorated = s.matches("^>+\\s*[\\p{L}]{1,2}\\s*<+$");
+        return (letters >= 3 || decorated) && digits < letters;
     }
 
     static String mediaDisplay(String title, String artist) {

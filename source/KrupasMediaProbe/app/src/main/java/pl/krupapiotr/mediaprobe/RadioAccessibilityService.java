@@ -185,6 +185,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         android.content.SharedPreferences pref = getSharedPreferences("krupas_radio", MODE_PRIVATE);
         String previousFreq = pref.getString("freq", "");
         String previousStation = pref.getString("station", "");
+        if (!SourceRouter.validStation(previousStation)) previousStation = "";
         boolean tuned = !freq.isEmpty() && !freq.equals(previousFreq);
         boolean packageChanged = !pkg.equals(pref.getString("pkg", ""));
         boolean newStation = tuned || packageChanged;
