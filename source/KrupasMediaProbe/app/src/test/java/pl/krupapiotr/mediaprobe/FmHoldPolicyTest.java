@@ -4,13 +4,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class FmHoldPolicyTest {
-    @Test public void holdsThroughMissingSamplesButExpires() {
+    @Test public void holdsThroughMissingSamplesWithoutTimeout() {
         FmHoldPolicy p = new FmHoldPolicy();
         assertFalse(p.update(1000L, false, false, false));
         assertFalse(p.update(2000L, true, false, false));
         assertTrue(p.update(27001L, false, false, false));
         assertTrue(p.update(122000L, false, false, false));
-        assertFalse(p.update(122001L, false, false, false));
+        assertTrue(p.update(122001L, false, false, false));
+        assertTrue(p.update(1802000L, false, false, false));
     }
     @Test public void stopAndOtherSourcesClearImmediately() {
         FmHoldPolicy p = new FmHoldPolicy();
