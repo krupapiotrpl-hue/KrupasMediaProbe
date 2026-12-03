@@ -28,6 +28,8 @@ public final class MediaBridgeService extends Service {
     static final String ACTION_TEST_FM="pl.krupapiotr.mediaprobe.TEST_FM";
     static final String ACTION_TEST_MP3="pl.krupapiotr.mediaprobe.TEST_MP3";
     static final String ACTION_TEST_PHONE="pl.krupapiotr.mediaprobe.TEST_PHONE";
+    private static volatile boolean running;
+    static boolean isRunning() { return running; }
     private final Handler h=new Handler(Looper.getMainLooper());
     private BleDisplayClient ble;
     private final SourceAnnouncement sourceAnnouncement = new SourceAnnouncement();
@@ -36,6 +38,7 @@ public final class MediaBridgeService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             AccessHealth.event(context, "WAKE " + intent.getAction());
             AccessHealth.recoverNotificationListener(context);
+            sentRadio=sentStation=0; // Force current FM text after wake, even if unchanged.
             h.removeCallbacks(loop);
             h.post(loop);
         }
@@ -68,6 +71,7 @@ public final class MediaBridgeService extends Service {
     @Override public void onCreate(){
         super.onCreate();
         foreground();
+        running=true;
         ble=new BleDisplayClient(this,()->{
             oldMedia="";oldMediaSource="";oldFreq="";oldStation="";oldDab="";sentMedia=sentRadio=sentStation=sentDab=0;
             sourceAnnouncement.reset();
@@ -107,9 +111,12 @@ public final class MediaBridgeService extends Service {
             diag("phone_test","TEST 6 SEKUND; PHONE:OFF konczy test");
         }
         if(hfp!=null)hfp.start(); // retry HFP registration after BLE permission granted
+        h.removeCallbacks(loop);
+        h.post(loop);
         return START_STICKY;
     }
     @Override public void onDestroy(){
+        running=false;
         h.removeCallbacks(loop);
         if(registered)unregisterReceiver(musicReceiver);
         if(wakeRegistered)unregisterReceiver(wakeReceiver);
@@ -195,7 +202,7 @@ public final class MediaBridgeService extends Service {
         }
 
         // Keep recently confirmed FM through missing UI samples, but yield to a
-        // positive stop or a different media source. A bounded fallback covers
+        // positive stop or a different media source. A retained fallback covers
         // NavRadio builds without background session/notification evidence.
         final boolean otherSource = !media.radio && (media.dab || !media.title.isEmpty());
         final boolean stopped = radioSessionStopped && !media.radio;
@@ -439,7 +446,7 @@ public final class MediaBridgeService extends Service {
             }
         }
         else {
-            // Stop once there is no live source and the FM hold has expired.
+            // Stop once there is no live source and FM has been explicitly released.
             if (!oldMedia.isEmpty()) {
                 ble.send("MEDIA:STOP");
                 oldMedia = "";
