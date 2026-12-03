@@ -10,8 +10,8 @@ android {
         applicationId 'pl.krupapiotr.mediaprobe'
         minSdk 23
         targetSdk 32
-        versionCode 1329
-        versionName '1.3.28-RDS-PARSER'
+        versionCode 1330
+        versionName '1.3.29-FM-WAKE'
     }
 
     buildTypes {
