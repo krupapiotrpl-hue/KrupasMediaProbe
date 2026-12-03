@@ -36,6 +36,11 @@ public final class RadioAccessibilityService extends AccessibilityService {
     private final Runnable sampler = new Runnable() {
         @Override public void run() {
             if (!connected) return;
+            long uptime = android.os.SystemClock.elapsedRealtime();
+            if (uptime - lastStartRequest >= 15000 && !MediaBridgeService.isRunning()) {
+                lastStartRequest = uptime;
+                BootReceiver.startBridge(RadioAccessibilityService.this, "ACCESSIBILITY_WATCHDOG");
+            }
             try {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root != null && root.getPackageName() != null) {
