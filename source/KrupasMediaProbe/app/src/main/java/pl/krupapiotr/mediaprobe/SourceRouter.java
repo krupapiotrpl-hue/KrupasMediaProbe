@@ -18,9 +18,16 @@ final class SourceRouter {
         return s.length() > 90 ? s.substring(0, 90) : s;
     }
 
+    // Preserve internal FM/RDS spacing; normalize individual whitespace characters only.
+    static String preserveRadioSpacing(String v) {
+        if (clean(v).isEmpty()) return "";
+        String s = v.replaceAll("[\\p{Cf}\\p{Z}\\s]", " ").trim();
+        return s.length() > 90 ? s.substring(0, 90) : s;
+    }
+
     /** Hide empty/dangling OEM RDS separators, without changing media titles. */
     static String cleanRds(String value) {
-        String s=clean(value);
+        String s=preserveRadioSpacing(value);
         if(s.matches("[\\s–—-]+"))return "";
         s=s.replaceAll("^(?:--+|––+|——+)\\s*","")
                 .replaceAll("\\s*(?:--+|––+|——+)$","")
@@ -46,7 +53,7 @@ final class SourceRouter {
     static String radioDisplay(String title, String artist, String display, String subtitle) {
         java.util.LinkedHashSet<String> parts = new java.util.LinkedHashSet<>();
         for (String value : new String[]{title, artist, display, subtitle}) {
-            String t = clean(value);
+            String t = preserveRadioSpacing(value);
             if (t.isEmpty() || isPlaceholder(t)) continue;
             String u = t.toUpperCase(Locale.ROOT);
             if (u.equals("RADIO") || u.equals("NAVRADIO") || u.equals("NAVRADIO+") ||
@@ -57,7 +64,7 @@ final class SourceRouter {
             for (String part : parts) if (part.equalsIgnoreCase(t)) duplicate = true;
             if (!duplicate) parts.add(t);
         }
-        return clean(androidFreeJoin(parts));
+        return preserveRadioSpacing(androidFreeJoin(parts));
     }
 
     private static String androidFreeJoin(java.util.Set<String> parts) {
