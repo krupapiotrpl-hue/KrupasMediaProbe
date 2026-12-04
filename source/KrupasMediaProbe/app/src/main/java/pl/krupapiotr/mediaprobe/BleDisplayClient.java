@@ -45,6 +45,8 @@ final class BleDisplayClient {
     private int failures;
     private String status="STOP";
     private Runnable retryTask,timeoutTask;
+    private long lastAttemptAt=-30000L;
+    private static final long MIN_ATTEMPT_GAP_MS=6000L;
     private final Runnable notifyReady;
 
     BleDisplayClient(Context c,Runnable onReady) {context=c.getApplicationContext();notifyReady=onReady;}
@@ -58,11 +60,26 @@ final class BleDisplayClient {
     }
     private void log(String s){status=s;context.getSharedPreferences("krupas_diag",0).edit().putString("ble",s).apply();}
     void start(){ if(running)return; running=true; failures=0; attempt(); }
+    // Wake/manual start share the same recovery path. Never interrupt a healthy link.
+    void resume(){
+        if(!running){start();return;}
+        if(ready){
+            try{
+                BluetoothManager mgr=(BluetoothManager)context.getSystemService(Context.BLUETOOTH_SERVICE);
+                if(mgr!=null && gatt!=null && mgr.getConnectionState(gatt.getDevice(),BluetoothProfile.GATT)==BluetoothProfile.STATE_CONNECTED)return;
+            }catch(Exception ignored){}
+            fail("BLE WAKE - UTRATA GATT");
+        }
+        if(scanning || gatt!=null)return;
+        long wait=MIN_ATTEMPT_GAP_MS-(SystemClock.elapsedRealtime()-lastAttemptAt);
+        retry((int)Math.max(0L,wait));
+    }
     void stop(){running=false; cancelTasks(); stopScan(); cleanup(); queue.clear(); log("STOP");}
-    private void cancelTasks(){if(retryTask!=null)h.removeCallbacks(retryTask);if(timeoutTask!=null)h.removeCallbacks(timeoutTask);}
+    private void cancelTasks(){if(retryTask!=null)h.removeCallbacks(retryTask);if(timeoutTask!=null)h.removeCallbacks(timeoutTask);retryTask=null;timeoutTask=null;}
     private void attempt(){
         if(!running)return;
         cancelTasks();stopScan();cleanup();
+        lastAttemptAt=SystemClock.elapsedRealtime();
         if(!permitted()){log("BRAK UPRAWNIEŃ BLE"); retry(10000);return;}
         BluetoothManager mgr=(BluetoothManager)context.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter=mgr==null?null:mgr.getAdapter();
@@ -238,14 +255,15 @@ final class BleDisplayClient {
         return result.toString().getBytes(StandardCharsets.UTF_8);
     }
     void watchdog(){
+        if(running && !ready && !scanning && gatt==null && retryTask==null)resume();
         if(ready&&busy && SystemClock.elapsedRealtime()-startedConnect>15000) {
             // Guard only an actual stuck write: timestamps updated on enqueue below.
             if(lastWrite>0 && SystemClock.elapsedRealtime()-lastWrite>7000)fail("TIMEOUT BLE WRITE");
         }
     }
     private long lastWrite;
-    private void fail(String reason){log(reason);stopScan();cleanup();failures++;retry(Math.min(30000,2000*(1<<Math.min(4,failures-1))));}
-    private void retry(int delay){ if(!running)return; if(retryTask!=null)h.removeCallbacks(retryTask);retryTask=this::attempt;h.postDelayed(retryTask,delay);}
+    private void fail(String reason){cancelTasks();log(reason);stopScan();cleanup();failures++;retry(Math.min(30000,2000*(1<<Math.min(4,failures-1))));}
+    private void retry(int delay){ if(!running)return; if(retryTask!=null)h.removeCallbacks(retryTask);retryTask=()->{retryTask=null;attempt();};h.postDelayed(retryTask,delay);}
     private void cleanup(){
         ready=false;busy=false;write=null;
         queue.clear(); // Discard obsolete titles and CLEAR commands on disconnect.
