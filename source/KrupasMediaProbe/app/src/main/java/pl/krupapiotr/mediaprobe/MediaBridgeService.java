@@ -38,6 +38,7 @@ public final class MediaBridgeService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             AccessHealth.event(context, "WAKE " + intent.getAction());
             AccessHealth.recoverNotificationListener(context);
+            if(ble!=null)ble.resume();
             sentRadio=sentStation=0; // Force current FM text after wake, even if unchanged.
             h.removeCallbacks(loop);
             h.post(loop);
@@ -102,6 +103,7 @@ public final class MediaBridgeService extends Service {
         h.post(loop);
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if(ble!=null)ble.resume();
         if(intent!=null && ACTION_TEST_FM.equals(intent.getAction())){
             ble.send("FM:107.0"); ble.send("RDS:TEST FM");
         }
