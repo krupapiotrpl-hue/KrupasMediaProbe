@@ -126,17 +126,17 @@ public final class RadioAccessibilityService extends AccessibilityService {
         if (event != null) {
             if (event.getText() != null)
                 for (CharSequence text : event.getText())
-                    if (text != null) { addUnique(strings, text.toString()); addUnique(eventLabels, text.toString()); }
+                    if (text != null) { addUnique(strings, text.toString()); addRadioLabel(eventLabels, radio, text.toString()); }
             if (event.getContentDescription() != null)
-                { addUnique(strings, event.getContentDescription().toString()); addUnique(eventLabels, event.getContentDescription().toString()); }
+                { addUnique(strings, event.getContentDescription().toString()); addRadioLabel(eventLabels, radio, event.getContentDescription().toString()); }
         }
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
         if (root != null) queue.add(root);
         int visited = 0;
         while (!queue.isEmpty() && visited++ < 250) {
             AccessibilityNodeInfo node = queue.removeFirst();
-            if (node.getText() != null) { addUnique(strings, node.getText().toString()); addUnique(screenLabels, node.getText().toString()); }
-            if (node.getContentDescription() != null) { addUnique(strings, node.getContentDescription().toString()); addUnique(screenLabels, node.getContentDescription().toString()); }
+            if (node.getText() != null) { addUnique(strings, node.getText().toString()); addRadioLabel(screenLabels, radio, node.getText().toString()); }
+            if (node.getContentDescription() != null) { addUnique(strings, node.getContentDescription().toString()); addRadioLabel(screenLabels, radio, node.getContentDescription().toString()); }
             for (int i = 0; i < node.getChildCount(); i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child != null) queue.add(child);
@@ -203,7 +203,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
             // NavRadio's numbered preset list is not the current RDS line.
             if (!labels.isEmpty() && item.trim().matches("[0-9]{1,2}")) break;
             if (SourceRouter.validStation(item) && !item.equalsIgnoreCase("NavRadio+")
-                    && !item.equalsIgnoreCase("NavRadio")) addUnique(labels, item);
+                    && !item.equalsIgnoreCase("NavRadio")) addRadioLabel(labels, true, item);
         }
         String station = "";
         if (!newStation && !previousStation.isEmpty()) {
@@ -451,6 +451,12 @@ public final class RadioAccessibilityService extends AccessibilityService {
             }
         }
         return PhoneUiDetector.detect(pkg,labels,floatingPanel);
+    }
+
+    private static void addRadioLabel(List<String> out, boolean radio, String text) {
+        if(!radio){addUnique(out,text);return;}
+        String s=SourceRouter.preserveRadioSpacing(text);
+        if(!s.isEmpty() && !out.contains(s) && out.size()<80)out.add(s);
     }
 
     private static void addUnique(List<String> out, String text) {
