@@ -10,8 +10,8 @@ android {
         applicationId 'pl.krupapiotr.mediaprobe'
         minSdk 23
         targetSdk 32
-        versionCode 1331
-        versionName '1.3.30-BLE-CALL-DIAG'
+        versionCode 1332
+        versionName '1.3.31-BLE-RDS'
     }
 
     buildTypes {
