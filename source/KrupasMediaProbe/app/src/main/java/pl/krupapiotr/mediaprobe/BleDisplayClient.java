@@ -12,6 +12,10 @@ import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanSettings;
+import android.os.ParcelUuid;
+import java.util.Arrays;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -67,7 +71,13 @@ final class BleDisplayClient {
             scanner=adapter.getBluetoothLeScanner();
             if(scanner==null){log("BRAK SKANERA BLE");retry(6000);return;}
             scanning=true;log("SZUKAM ZAFIRA-DISPLAY");
-            scanner.startScan(scanCallback);
+            // Android may pause unfiltered scans when the screen turns off.
+            // These OR filters preserve the original name/service match.
+            scanner.startScan(Arrays.asList(
+                    new ScanFilter.Builder().setDeviceName(NAME).build(),
+                    new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build()),
+                    new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+                    scanCallback);
             timeoutTask=()->{if(scanning){stopScan();fail("SKANOWANIE - BRAK ESP");}};
             h.postDelayed(timeoutTask,12000);
         }catch(SecurityException ex){fail("BRAK UPRAWNIEŃ "+ex.getMessage());}
