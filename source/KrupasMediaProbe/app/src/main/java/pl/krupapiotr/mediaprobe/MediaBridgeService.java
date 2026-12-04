@@ -50,6 +50,7 @@ public final class MediaBridgeService extends Service {
     private final CallStatusTracker callTracker = new CallStatusTracker();
     private final CallIdentityCache callIdentity = new CallIdentityCache();
     private boolean phoneDisplayed;
+    private String lastCallTrace = "";
     // ESP may still show the previous T| overlay after a BLE/service restart.
     private boolean phoneClearPending = true;
     private String lastPhoneText="";
@@ -145,6 +146,15 @@ public final class MediaBridgeService extends Service {
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true).setContentIntent(tap).build();
         startForeground(19,n);
+    }
+    private void traceCall(String state) {
+        if(state.equals(lastCallTrace)) return;
+        lastCallTrace=state;
+        SharedPreferences p=getSharedPreferences("krupas_diag",0);
+        String[] lines=(p.getString("call_trace","")+System.currentTimeMillis()+" "+state+"\n").split("\\n");
+        StringBuilder log=new StringBuilder();
+        for(int i=Math.max(0,lines.length-40);i<lines.length;i++) log.append(lines[i]).append("\n");
+        p.edit().putString("call_trace",log.toString()).apply();
     }
     private void diag(String k,String v){getSharedPreferences("krupas_diag",0).edit().putString(k,v).apply();}
     private static String elapsedReadable(long millis) {
@@ -294,6 +304,10 @@ public final class MediaBridgeService extends Service {
                     elapsedReadable(now-callTracker.lastEvidenceAt())+" temu":""));
         // This call alone owns its cached identity. An actual end (including
         // the tracker grace timeout) clears it before another call may start.
+        traceCall("HFP="+hfpActive+" TEL="+localCall+" UI="+uiCall+" WINDOW="+phoneWindow+
+                " AUDIO="+audioCandidate+" NOTIF="+notificationCall.active+" BLE="+ble.ready()+
+                " END="+endAt+" STATE="+ongoingCall+" "+callTracker.reason()+
+                " "+(audio==null?"NO_AUDIO":audio.status()));
         if(!ongoingCall) callIdentity.clear();
         if(ongoingCall)testPhoneUntil=0;
         boolean testCall=!ongoingCall && now<testPhoneUntil;
@@ -349,6 +363,7 @@ public final class MediaBridgeService extends Service {
             // PHONE:OFF must also be sent once on each BLE reconnect. Otherwise
             // an ESP retaining callActive=true ignores FM/MP3 test/source data.
             if(ble.ready()){
+                traceCall("TX PHONE:OFF / "+callTracker.reason());
                 ble.send("PHONE:OFF");
                 phoneClearPending=false;
             }
