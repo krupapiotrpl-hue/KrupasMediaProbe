@@ -10,7 +10,8 @@ import java.util.Date;
 import java.util.Locale;
 
 public final class QfDiagnosticService extends AccessibilityService {
-    private final Runnable macroScan=new Runnable(){public void run(){try{QfMacro.poll(QfDiagnosticService.this);}catch(RuntimeException e){QfMacro.cancel(QfDiagnosticService.this,"Błąd makra: "+e.getClass().getSimpleName());}h.postDelayed(this,QfMacro.busy()?180:1000);}};
+    private final QfWake wake=new QfWake();
+    private final Runnable macroScan=new Runnable(){public void run(){try{wake.poll(QfDiagnosticService.this);QfMacro.poll(QfDiagnosticService.this);}catch(RuntimeException e){QfMacro.cancel(QfDiagnosticService.this,"Błąd makra: "+e.getClass().getSimpleName());}h.postDelayed(this,QfMacro.busy()?180:1000);}};
     private static final String QF="com.qf.vehicle";
     static volatile boolean connected;
     private static long until;
@@ -18,7 +19,7 @@ public final class QfDiagnosticService extends AccessibilityService {
     private final Handler h=new Handler(Looper.getMainLooper());
     static boolean active(){return until>SystemClock.elapsedRealtime();}
     static String state(Context c){return active()?"Zapis aktywny: "+((until-SystemClock.elapsedRealtime()+999)/1000)+" s":"Zapis nieaktywny";}
-    static void arm(Context c){until=SystemClock.elapsedRealtime()+180000;last="";c.getSharedPreferences("diag",0).edit().putString("log","QF MEDIA Init 0.2.2 — DIAGNOSTYKA\n").apply();note(c,"START diagnostyki QF");}
+    static void arm(Context c){until=SystemClock.elapsedRealtime()+180000;last="";c.getSharedPreferences("diag",0).edit().putString("log","QF MEDIA Init 0.2.3 — DIAGNOSTYKA\n").apply();note(c,"START diagnostyki QF");}
     static void stop(Context c){if(until!=0){until=0;note(c,"KONIEC zapisu");}}
     static void note(Context c,String x){
         android.content.SharedPreferences p=c.getSharedPreferences("diag",0);
@@ -31,10 +32,10 @@ public final class QfDiagnosticService extends AccessibilityService {
         try{if(active())capture();else if(until!=0)stop(QfDiagnosticService.this);}catch(RuntimeException e){note(QfDiagnosticService.this,"BŁĄD: "+e.getClass().getSimpleName());stop(QfDiagnosticService.this);}
         h.postDelayed(this,700);
     }};
-    @Override protected void onServiceConnected(){connected=true;h.removeCallbacks(scan);h.post(scan);h.removeCallbacks(macroScan);h.post(macroScan);}
+    @Override protected void onServiceConnected(){connected=true;wake.connect(this);h.removeCallbacks(scan);h.post(scan);h.removeCallbacks(macroScan);h.post(macroScan);}
     @Override public void onAccessibilityEvent(AccessibilityEvent event){try{QfMacro.event(this,event);}catch(RuntimeException e){QfMacro.cancel(this,"Błąd rejestracji: "+e.getClass().getSimpleName());}}
-    @Override public void onInterrupt(){QfMacro.cancel(this,"Przerwanie dostępności");stop(this);}
-    @Override public void onDestroy(){connected=false;h.removeCallbacks(scan);h.removeCallbacks(macroScan);QfMacro.cancel(this,"Rozłączono dostępność");QfMacro.clearOverlay();stop(this);super.onDestroy();}
+    @Override public void onInterrupt(){QfWake.disarm(this,"Przerwanie dostępności");QfMacro.cancel(this,"Przerwanie dostępności");stop(this);}
+    @Override public void onDestroy(){connected=false;wake.disconnect(this);h.removeCallbacks(scan);h.removeCallbacks(macroScan);QfMacro.cancel(this,"Rozłączono dostępność");QfMacro.clearOverlay();stop(this);super.onDestroy();}
     private static String safe(CharSequence s){if(s==null)return "";String x=s.toString().replace('\n',' ').replace('\r',' ');return x.length()>160?x.substring(0,160):x;}
     private void capture(){
         AccessibilityNodeInfo root=getRootInActiveWindow();

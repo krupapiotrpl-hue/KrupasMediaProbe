@@ -6,8 +6,8 @@ android {
         applicationId 'pl.krupapiotr.mediainit'
         minSdk 26
         targetSdk 32
-        versionCode 4
-        versionName '0.2.2-QF-HYBRID'
+        versionCode 5
+        versionName '0.2.3-QF-WAKE-TEST'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

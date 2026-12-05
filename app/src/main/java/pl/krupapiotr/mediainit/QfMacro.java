@@ -60,6 +60,12 @@ final class QfMacro {
         if(gaps(a)>0)b.append("\nOdtwarzanie zablokowane: nierozpoznane kroki: ").append(gaps(a));
         return b.toString();
     }
+    static boolean canReplay(Context c){JSONArray a=saved(c);return a.length()>0&&gaps(a)==0;}
+    static boolean matchesFirst(AccessibilityService s){
+        JSONArray a=saved(s);JSONObject step=a.optJSONObject(0);if(step==null||gaps(a)>0)return false;
+        Snapshot snap=current(s);if(snap==null||!snap.screen.equals(step.optString("screen")))return false;
+        return step.optBoolean("touch")?touchScreen(snap)&&snap.geometry.equals(step.optString("geometry"))&&snap.bounds.contains(step.optInt("x",-1),step.optInt("y",-1)):snap.unique(step.optString("key"));
+    }
     static void startReplay(Context c){
         if(busy()){status(c,"Najpierw zakończ bieżący tryb");return;}
         replay=saved(c);if(replay.length()==0){status(c,"Brak makra");return;}
@@ -238,7 +244,7 @@ final class QfMacro {
     }
     private static void advance(AccessibilityService s){
         index++;announced=false;gesturePending=false;
-        if(index>=replay.length()){mode=0;status(s,"TEST: wykonano "+index+" żądań kliknięcia; sprawdź MEDIA ręcznie");return;}
+        if(index>=replay.length()){mode=0;status(s,"TEST: wykonano "+index+" żądań kliknięcia; sprawdź MEDIA ręcznie");QfWake.completed(s);return;}
         readyAt=now()+1300;stepLimit=now()+10000;
         status(s,"TEST: krok "+index+" wykonany; oczekiwanie na kolejny ekran");
     }
