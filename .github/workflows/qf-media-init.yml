@@ -1,4 +1,4 @@
-name: QF MEDIA Init 0.2.1
+name: QF MEDIA Init 0.2.2
 on:
   push:
     branches: ['experiment/qf-media-init-010-20261205']
@@ -23,10 +23,10 @@ jobs:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - run: gradle :app:assembleDebug --no-daemon --console=plain
       - run: |
-          cp app/build/outputs/apk/debug/app-debug.apk QF-MEDIA-Init-0.2.1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose QF-MEDIA-Init-0.2.1.apk
+          cp app/build/outputs/apk/debug/app-debug.apk QF-MEDIA-Init-0.2.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose QF-MEDIA-Init-0.2.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: QF-MEDIA-Init-0.2.1
-          path: QF-MEDIA-Init-0.2.1.apk
+          name: QF-MEDIA-Init-0.2.2
+          path: QF-MEDIA-Init-0.2.2.apk
           if-no-files-found: error

@@ -16,11 +16,12 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(18,14,18,14);
         ScrollView s=new ScrollView(this);s.addView(l);setContentView(s);
-        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.1");title.setTextSize(24);l.addView(title);
+        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.2");title.setTextSize(24);l.addView(title);
         TextView help=new TextView(this);help.setText("Tylko na postoju. Naucz aplikację swojej sekwencji kliknięć QF, wróć tutaj i zakończ nagrywanie. Sprawdź podgląd przed jednorazową próbą. Jeśli któregoś kliknięcia nie uda się rozpoznać, nagranie trwa dalej, ale odtwarzanie niepełnego makra będzie zablokowane. Nie zmienia Media Pro ani BLE.");l.addView(help);
         status=new TextView(this);l.addView(status);
         button(l,"Włącz dostępność",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        button(l,"Nagraj nowe makro",()->{if(QfDiagnosticService.connected)QfMacro.startRecord(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();});
+        button(l,"Nagraj nowe makro (elementy)",()->{if(QfDiagnosticService.connected)QfMacro.startRecord(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();});
+        button(l,"Nagraj dotykiem (HYBRID)",()->new android.app.AlertDialog.Builder(this).setTitle("Nauka dotykiem – tylko na postoju").setMessage("Przejdź do CANBUS QF. Dotykaj pojedynczych przycisków i czekaj na komunikat przed następnym. Aplikacja zapisze położenie i sprawdzi ekran. Nie nagrywaj kodów ani pól edycji. Przycisk Wstecz lub Home pozwoli wrócić do aplikacji.").setNegativeButton("Anuluj",null).setPositiveButton("Rozpocznij",(d,w)->{if(QfDiagnosticService.connected)QfMacro.startTouchRecord(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();}).show());
         button(l,"Zakończ i zapisz makro",()->QfMacro.finishRecord(this));
         button(l,"Podgląd zapisanej sekwencji",()->new android.app.AlertDialog.Builder(this).setTitle("Makro QF").setMessage(QfMacro.preview(this)).setPositiveButton("OK",null).show());
         button(l,"Test odtworzenia makra",()->new android.app.AlertDialog.Builder(this).setTitle("Jednorazowy test – tylko na postoju").setMessage(QfMacro.preview(this)+"\n\nPo zatwierdzeniu przejdź ręcznie do tego samego pierwszego ekranu QF. Aplikacja sprawdzi ekran przed każdym kliknięciem. Wróć do aplikacji, aby przerwać.").setNegativeButton("Anuluj",null).setPositiveButton("Uzbrój test",(d,w)->{if(QfDiagnosticService.connected)QfMacro.startReplay(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();}).show());
