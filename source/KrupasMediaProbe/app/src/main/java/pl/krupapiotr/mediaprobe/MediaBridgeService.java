@@ -45,7 +45,9 @@ public final class MediaBridgeService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             AccessHealth.event(context, "WAKE " + intent.getAction());
             AccessHealth.recoverNotificationListener(context);
-            if(ble!=null)ble.resume();
+            if(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction()) &&
+                    intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE,-1)!=android.bluetooth.BluetoothAdapter.STATE_ON)return;
+            if(ble!=null)ble.wake();
             sentRadio=sentStation=0; // Force current FM text after wake, even if unchanged.
             h.removeCallbacks(loop);
             h.post(loop);
