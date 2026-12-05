@@ -82,6 +82,14 @@ final class BleDisplayClient {
         long wait=MIN_ATTEMPT_GAP_MS-(now-lastAttemptAt);
         if(wait<=0L)attempt(); else retry((int)wait);
     }
+    // Expedite pending retry on real hardware wake, never interrupt healthy GATT.
+    void wake(){
+        if(running && !ready && !scanning && gatt==null && retryTask!=null){
+            h.removeCallbacks(retryTask);
+            retryTask=null;
+        }
+        resume();
+    }
     void stop(){running=false; cancelTasks(); stopScan(); cleanup(); queue.clear(); log("STOP");}
     private void cancelTasks(){if(retryTask!=null)h.removeCallbacks(retryTask);if(timeoutTask!=null)h.removeCallbacks(timeoutTask);retryTask=null;timeoutTask=null;}
     private void attempt(){
@@ -265,7 +273,7 @@ final class BleDisplayClient {
     void watchdog(){
         long now=SystemClock.elapsedRealtime();
         // Validate the actual GATT even if the cached ready flag survived standby.
-        if(running && now-lastHealthCheck>=10000L){
+        if(running && now-lastHealthCheck>=6000L){
             lastHealthCheck=now;
             resume();
         }
