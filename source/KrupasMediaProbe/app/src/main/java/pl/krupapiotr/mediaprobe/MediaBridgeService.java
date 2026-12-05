@@ -64,6 +64,8 @@ public final class MediaBridgeService extends Service {
     // ESP may still show the previous T| overlay after a BLE/service restart.
     private boolean phoneClearPending = true;
     private String lastPhoneText="";
+    private boolean gptDisplayed;
+    private long lastGptSent;
     private long lastPhoneSent;
     private long testPhoneUntil;
     private boolean registered;
@@ -88,6 +90,7 @@ public final class MediaBridgeService extends Service {
             oldMedia="";oldMediaSource="";oldFreq="";oldStation="";oldDab="";sentMedia=sentRadio=sentStation=sentDab=0;
             sourceAnnouncement.reset();
             phoneDisplayed=false;lastPhoneSent=0;lastPhoneText="";
+            gptDisplayed=false;lastGptSent=0;
             phoneClearPending=true;
             diag("connect",""+System.currentTimeMillis());
             h.removeCallbacks(loop);
@@ -293,9 +296,33 @@ public final class MediaBridgeService extends Service {
                 audio.mode,audio.sco,audio.voicePlayback,phoneWindow);
         MediaProbeNotificationService.CallSnapshot notificationCall =
                 MediaProbeNotificationService.activeCall(this);
+        // GPT is a separate overlay, positively identified by its own notification.
+        // HFP/local cellular calls take priority; never infer GPT from SCO alone.
+        boolean gptVoice = MediaProbeNotificationService.activeGptVoice() && !localCall && !uiCall;
+        boolean gptNotification = notificationCall.active && "com.openai.chatgpt".equals(notificationCall.pkg);
+        boolean callConfirmed = localCall || uiCall ||
+                (!gptVoice && (hfpActive || audioCandidate || (notificationCall.active && !gptNotification)));
+        diag("gpt_voice",gptVoice?"AKTYWNE / @|":"NIEAKTYWNE");
+        if(gptVoice){
+            if(ble.ready() && (!gptDisplayed || now-lastGptSent>=5000L)){
+                ble.send("GPT:ON");
+                gptDisplayed=true;lastGptSent=now;
+                phoneDisplayed=false;phoneClearPending=false;
+            }
+            diag("route","GPT VOICE / @|");
+            callTracker.update(now,false,0);
+            callIdentity.clear();
+            return;
+        }
+        if(gptDisplayed){
+            if(ble.ready())ble.send("GPT:OFF");
+            gptDisplayed=false;lastGptSent=0;
+            phoneClearPending=true;
+            sourceAnnouncement.reset();
+            oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
+            sentMedia=sentRadio=sentStation=sentDab=0;
+        }
         // A number in a BT window is identity evidence, not a call by itself.
-        boolean callConfirmed = hfpActive || localCall || uiCall ||
-                audioCandidate || notificationCall.active;
         diag("call_notification",notificationCall.active?
                 "AKTYWNE / pkg="+notificationCall.pkg+" / numer="+notificationCall.hasNumber:
                 "BRAK");
