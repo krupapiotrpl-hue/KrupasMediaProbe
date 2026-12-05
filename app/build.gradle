@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'pl.krupapiotr.mediainit'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'pl.krupapiotr.mediainit'
+        minSdk 26
+        targetSdk 32
+        versionCode 1
+        versionName '0.1.0-QF-DIAG'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
