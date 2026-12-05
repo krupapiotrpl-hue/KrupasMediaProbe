@@ -32,6 +32,30 @@ public class MediaProbeNotificationService extends NotificationListenerService {
         }
     }
 
+    // Only positive voice-session evidence from the ChatGPT app qualifies.
+    // A generic ChatGPT notification or merely opening the app is insufficient.
+    static boolean activeGptVoice() {
+        MediaProbeNotificationService svc=connected;
+        if(svc==null)return false;
+        try {
+            StatusBarNotification[] active=svc.getActiveNotifications();
+            if(active==null)return false;
+            for(StatusBarNotification item:active){
+                if(item==null || !"com.openai.chatgpt".equals(item.getPackageName()) ||
+                        item.getNotification()==null || !item.isOngoing())continue;
+                Notification n=item.getNotification();
+                if(Notification.CATEGORY_CALL.equals(n.category))return true;
+                String label=(text(n.extras,Notification.EXTRA_TITLE)+" "+
+                    text(n.extras,Notification.EXTRA_TEXT)+" "+
+                    text(n.extras,Notification.EXTRA_BIG_TEXT)).toLowerCase(java.util.Locale.ROOT);
+                if(label.contains("voice conversation") || label.contains("voice chat") ||
+                    label.contains("voice mode") || label.contains("rozmowa głosowa") ||
+                    label.contains("tryb głosowy") || label.contains("czat głosowy"))return true;
+            }
+        }catch(Exception ignored){}
+        return false;
+    }
+
     // Listen to Android/OEM/VoIP active call notifications without interfering with HFP.
     // A Bluetooth-connected state or normal music notification is not a call.
     static CallSnapshot activeCall(android.content.Context context) {
