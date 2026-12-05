@@ -9,17 +9,22 @@ public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private TextView status,log;
     private final Runnable refresh=new Runnable(){public void run(){
-        status.setText("Dostępność: "+(QfDiagnosticService.connected?"POŁĄCZONA":"NIEAKTYWNA")+"\n"+QfDiagnosticService.state(MainActivity.this));
+        status.setText("Dostępność: "+(QfDiagnosticService.connected?"POŁĄCZONA":"NIEAKTYWNA")+"\n"+QfDiagnosticService.state(MainActivity.this)+"\n"+QfMacro.status(MainActivity.this));
         log.setText(getSharedPreferences("diag",0).getString("log","Brak raportu."));
         handler.postDelayed(this,800);
     }};
     @Override public void onCreate(Bundle b){super.onCreate(b);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(18,14,18,14);
         ScrollView s=new ScrollView(this);s.addView(l);setContentView(s);
-        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.1.0");title.setTextSize(24);l.addView(title);
-        TextView help=new TextView(this);help.setText("Diagnostyka tylko na postoju. Aplikacja nie naciska przycisków QF, nie zapisuje konfiguracji CANBUS i nie dotyka BLE ani Media Pro. Włącz dostępność, rozpocznij zapis, otwórz CANBUS lub przejdź ręcznie ścieżkę Serwis → CANBUS. Wróć tutaj i skopiuj raport.");l.addView(help);
+        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.0");title.setTextSize(24);l.addView(title);
+        TextView help=new TextView(this);help.setText("Tylko na postoju. Naucz aplikację swojej sekwencji kliknięć QF, wróć tutaj i zakończ nagrywanie. Sprawdź podgląd przed jednorazową próbą. Nie zmienia Media Pro ani BLE.");l.addView(help);
         status=new TextView(this);l.addView(status);
         button(l,"Włącz dostępność",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        button(l,"Nagraj nowe makro",()->{if(QfDiagnosticService.connected)QfMacro.startRecord(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();});
+        button(l,"Zakończ i zapisz makro",()->QfMacro.finishRecord(this));
+        button(l,"Podgląd zapisanej sekwencji",()->new android.app.AlertDialog.Builder(this).setTitle("Makro QF").setMessage(QfMacro.preview(this)).setPositiveButton("OK",null).show());
+        button(l,"Test odtworzenia makra",()->new android.app.AlertDialog.Builder(this).setTitle("Jednorazowy test – tylko na postoju").setMessage(QfMacro.preview(this)+"\n\nPo zatwierdzeniu przejdź ręcznie do tego samego pierwszego ekranu QF. Aplikacja sprawdzi ekran przed każdym kliknięciem. Wróć do aplikacji, aby przerwać.").setNegativeButton("Anuluj",null).setPositiveButton("Uzbrój test",(d,w)->{if(QfDiagnosticService.connected)QfMacro.startReplay(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();}).show());
+        button(l,"Przerwij makro",()->QfMacro.cancel(this,"Przerwano ręcznie"));
         button(l,"Rozpocznij zapis (3 min)",()->{if(!QfDiagnosticService.connected){Toast.makeText(this,"Najpierw włącz usługę dostępności",Toast.LENGTH_LONG).show();return;} QfDiagnosticService.arm(this);});
         button(l,"Otwórz CANBUS QF",()->{
             if(!QfDiagnosticService.connected){Toast.makeText(this,"Najpierw włącz dostępność",Toast.LENGTH_LONG).show();return;}
@@ -36,6 +41,6 @@ public final class MainActivity extends Activity {
         log=new TextView(this);log.setTextIsSelectable(true);log.setTextSize(12);l.addView(log);
     }
     private void button(LinearLayout l,String t,Runnable r){Button b=new Button(this);b.setText(t);b.setAllCaps(false);b.setOnClickListener(v->r.run());l.addView(b);}
-    @Override protected void onResume(){super.onResume();handler.removeCallbacks(refresh);handler.post(refresh);}
+    @Override protected void onResume(){super.onResume();QfMacro.onAppVisible(this);handler.removeCallbacks(refresh);handler.post(refresh);}
     @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
 }

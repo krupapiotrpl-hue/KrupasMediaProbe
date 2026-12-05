@@ -1,4 +1,3 @@
-# QF MEDIA Init 0.1.0 — diagnostyka
-Samodzielna aplikacja Android, pakiet pl.krupapiotr.mediainit, niezależna od KMP. Oddzielna gałąź projektu, nie scalać do main.
-Tylko na postoju: włączyć usługę dostępności QF MEDIA Init; rozpocząć zapis (180 s); otworzyć CANBUS bezpośrednio lub przejść ręcznie przez ustawienia QF; wrócić i skopiować raport.
-Tylko pakiet com.qf.vehicle, pola edycyjne pomijane; raport lokalny, nie ma uprawnienia internetowego. Nie wykonuje kliknięć, nie zmienia modelu CANBUS, nie uruchamia się przy wybudzeniu. Następny etap zależy od danych z radia.
+# QF MEDIA Init 0.2.0 — makro uczone ręcznie
+Oddzielna aplikacja Android (pl.krupapiotr.mediainit), na osobnej gałęzi. Nie zmienia KMP.
+Tylko na postoju: włącz dostępność, wybierz Nagraj nowe makro, przejdź ręcznie do QF, klikaj co najmniej co sekundę. Wróć, zakończ i zapisz, sprawdź podgląd, uzbrój jednorazowy test, ręcznie przejdź na identyczny ekran początkowy. Przed każdym kliknięciem sprawdzany jest odcisk ekranu i jednoznaczny selektor. Powrót do aplikacji lub opuszczenie QF w trakcie odtwarzania przerywa test. Brak gestów po współrzędnych, brak autostartu. Tylko zdarzenia kliknięcia w com.qf.vehicle; ekrany innego pakietu, przewijanie, systemowy klawisz Wstecz i pola edycyjne nie są nagrywane. Jeżeli QF nie emituje zdarzeń dostępności, zbierz raport diagnostyczny. Wykonane żądanie kliknięcia nie jest potwierdzeniem działania MEDIA.
