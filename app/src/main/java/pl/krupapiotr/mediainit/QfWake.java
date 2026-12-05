@@ -21,17 +21,19 @@ final class QfWake {
     private static long now(){return SystemClock.elapsedRealtime();}
     private static int boot(Context c){return Settings.Global.getInt(c.getContentResolver(),"boot_count",-1);}
     private static boolean armed(Context c){return p(c).getBoolean("armed",false);}
-    private static void note(Context c,String v){p(c).edit().putString("status",v).apply();QfDiagnosticService.note(c,"WAKE: "+v);}
+    static void note(Context c,String v){p(c).edit().putString("status",v).apply();QfDiagnosticService.note(c,"WAKE: "+v);}
     static String status(Context c){return "AUTO: "+p(c).getString("status","wyłączony");}
     static void arm(Context c){
         if(QfMacro.busy()||stage!=0||autoReplay){note(c,"Najpierw zakończ aktywne makro");return;}
         if(!QfMacro.canReplay(c)){note(c,"Brak kompletnego makra");return;}
-        p(c).edit().putBoolean("armed",true).putInt("boot",boot(c)).putLong("armedWall",System.currentTimeMillis()).apply();
+        p(c).edit().putBoolean("armed",true).putInt("boot",boot(c)).putLong("armedWall",System.currentTimeMillis()).remove("offWall").remove("pendingWall").commit();
+        WakeMonitorService.start(c);
         note(c,"Uzbrojony jeden kolejny start/wybudzenie (maks. 30 min). Tylko na postoju.");
     }
     static void disarm(Context c,String why){
         boolean active=armed(c)||stage!=0||autoReplay;
-        p(c).edit().putBoolean("armed",false).apply();
+        p(c).edit().putBoolean("armed",false).remove("offWall").remove("pendingWall").commit();
+        WakeMonitorService.stop(c);
         stage=0;opening=false;openedFromHome=false;
         if(autoReplay){autoReplay=false;QfMacro.cancel(c,why);}
         if(active)note(c,why);
@@ -52,8 +54,10 @@ final class QfWake {
         @Override public void onReceive(Context c,Intent i){
             if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){
                 seenOff=true;offAt=now();
+                WakeMonitorService.screenEvent(c,false);
                 if(stage!=0||autoReplay)disarm(c,"Ekran zgasł – przerwano test");
             }else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())){
+                WakeMonitorService.screenEvent(c,true);
                 boolean wasOff=seenOff;seenOff=false;
                 if(wasOff&&now()-offAt>=1000)trigger(c,"SCREEN_ON");
             }
@@ -65,14 +69,16 @@ final class QfWake {
             registered=true;
         }
         elapsed=now();uptime=SystemClock.uptimeMillis();
+        QfDiagnosticService.note(s,"WAKE DIAG: dostępność połączona, PID="+android.os.Process.myPid()+", boot="+boot(s));
         PowerManager pm=(PowerManager)s.getSystemService(Context.POWER_SERVICE);seenOff=pm!=null&&!pm.isInteractive();offAt=elapsed;
         if(armed(s)&&valid(s)){
             int old=p(s).getInt("boot",-1),cur=boot(s);
             if(old>=0&&cur>=0&&old!=cur)trigger(s,"restart Androida");
-            else note(s,"Uzbrojony; usługa dostępności połączona, oczekuję wybudzenia");
+            else { note(s,"Uzbrojony; usługa dostępności połączona, oczekuję wybudzenia"); WakeMonitorService.start(s); }
         }
     }
     void disconnect(AccessibilityService s){
+        QfDiagnosticService.note(s,"WAKE DIAG: dostępność rozłączona");
         if(registered){try{s.unregisterReceiver(screen);}catch(IllegalArgumentException ignored){}registered=false;}
         if(stage!=0||autoReplay)disarm(s,"Usługa rozłączona w trakcie automatyki");
     }
@@ -94,7 +100,13 @@ final class QfWake {
     void poll(AccessibilityService s){
         long t=now(),u=SystemClock.uptimeMillis();
         long suspended=(t-elapsed)-(u-uptime);elapsed=t;uptime=u;
-        if(armed(s)&&valid(s)&&suspended>=3000)trigger(s,"wznowienie po uśpieniu");
+        if(armed(s)&&valid(s)){
+            long pending=p(s).getLong("pendingWall",0), off=p(s).getLong("offWall",0), wall=System.currentTimeMillis();
+            PowerManager power=(PowerManager)s.getSystemService(Context.POWER_SERVICE);
+            if(pending>0 && wall>=pending && wall-pending<=60000 && power!=null && power.isInteractive())trigger(s,"zapisane wybudzenie monitora");
+            else if(off>0 && wall-off>=1000 && wall-off<=ARM_MS && power!=null && power.isInteractive())trigger(s,"wznowienie po zapisanym wygaszeniu");
+            else if(suspended>=3000 && power!=null && power.isInteractive())trigger(s,"wznowienie po uśpieniu");
+        }
         if(autoReplay){
             if(!available(s)){disarm(s,"Wybudzenie przerwane / połączenie audio");return;}
             if(!QfMacro.busy()){autoReplay=false;openedFromHome=false;note(s,"Makro zakończone lub przerwane; sprawdź raport");}
@@ -121,6 +133,7 @@ final class QfWake {
             opening=true;openedFromHome=true;note(s,"Otwarto CANBUS, sprawdzam zgodność pierwszego ekranu");
         }catch(Exception e){stage=0;opening=false;note(s,"Nie można otworzyć CANBUS: "+e.getClass().getSimpleName());}
     }
+    static void interrupted(Context c){if(stage!=0||autoReplay)disarm(c,"Przerwanie dostępności podczas makra");}
     static void completed(AccessibilityService s){
         if(!autoReplay)return;
         autoReplay=false;stage=0;opening=false;

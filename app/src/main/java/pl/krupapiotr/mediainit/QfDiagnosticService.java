@@ -19,14 +19,14 @@ public final class QfDiagnosticService extends AccessibilityService {
     private final Handler h=new Handler(Looper.getMainLooper());
     static boolean active(){return until>SystemClock.elapsedRealtime();}
     static String state(Context c){return active()?"Zapis aktywny: "+((until-SystemClock.elapsedRealtime()+999)/1000)+" s":"Zapis nieaktywny";}
-    static void arm(Context c){until=SystemClock.elapsedRealtime()+180000;last="";c.getSharedPreferences("diag",0).edit().putString("log","QF MEDIA Init 0.2.3 — DIAGNOSTYKA\n").apply();note(c,"START diagnostyki QF");}
+    static void arm(Context c){until=SystemClock.elapsedRealtime()+180000;last="";c.getSharedPreferences("diag",0).edit().putString("log","QF MEDIA Init 0.2.4 — DIAGNOSTYKA\n").apply();note(c,"START diagnostyki QF");}
     static void stop(Context c){if(until!=0){until=0;note(c,"KONIEC zapisu");}}
-    static void note(Context c,String x){
+    static synchronized void note(Context c,String x){
         android.content.SharedPreferences p=c.getSharedPreferences("diag",0);
         String old=p.getString("log","");
         String next=old+"\n"+new SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new Date())+" "+x+"\n";
         if(next.length()>96000)next=next.substring(next.length()-96000);
-        p.edit().putString("log",next).apply();
+        p.edit().putString("log",next).commit();
     }
     private final Runnable scan=new Runnable(){public void run(){
         try{if(active())capture();else if(until!=0)stop(QfDiagnosticService.this);}catch(RuntimeException e){note(QfDiagnosticService.this,"BŁĄD: "+e.getClass().getSimpleName());stop(QfDiagnosticService.this);}
@@ -34,7 +34,7 @@ public final class QfDiagnosticService extends AccessibilityService {
     }};
     @Override protected void onServiceConnected(){connected=true;wake.connect(this);h.removeCallbacks(scan);h.post(scan);h.removeCallbacks(macroScan);h.post(macroScan);}
     @Override public void onAccessibilityEvent(AccessibilityEvent event){try{QfMacro.event(this,event);}catch(RuntimeException e){QfMacro.cancel(this,"Błąd rejestracji: "+e.getClass().getSimpleName());}}
-    @Override public void onInterrupt(){QfWake.disarm(this,"Przerwanie dostępności");QfMacro.cancel(this,"Przerwanie dostępności");stop(this);}
+    @Override public void onInterrupt(){QfDiagnosticService.note(this,"WAKE DIAG: przerwanie dostępności"); QfWake.interrupted(this);QfMacro.cancel(this,"Przerwanie dostępności");stop(this);}
     @Override public void onDestroy(){connected=false;wake.disconnect(this);h.removeCallbacks(scan);h.removeCallbacks(macroScan);QfMacro.cancel(this,"Rozłączono dostępność");QfMacro.clearOverlay();stop(this);super.onDestroy();}
     private static String safe(CharSequence s){if(s==null)return "";String x=s.toString().replace('\n',' ').replace('\r',' ');return x.length()>160?x.substring(0,160):x;}
     private void capture(){

@@ -9,14 +9,14 @@ public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private TextView status,log;
     private final Runnable refresh=new Runnable(){public void run(){
-        status.setText("Dostępność: "+(QfDiagnosticService.connected?"POŁĄCZONA":"NIEAKTYWNA")+"\n"+QfDiagnosticService.state(MainActivity.this)+"\n"+QfMacro.status(MainActivity.this)+"\n"+QfWake.status(MainActivity.this));
+        status.setText("Dostępność: "+(QfDiagnosticService.connected?"POŁĄCZONA":"NIEAKTYWNA")+"\n"+QfDiagnosticService.state(MainActivity.this)+"\n"+QfMacro.status(MainActivity.this)+"\n"+QfWake.status(MainActivity.this)+"\n"+WakeMonitorService.status(MainActivity.this));
         log.setText(getSharedPreferences("diag",0).getString("log","Brak raportu."));
         handler.postDelayed(this,800);
     }};
-    @Override public void onCreate(Bundle b){super.onCreate(b);
+    @Override public void onCreate(Bundle b){super.onCreate(b); QfDiagnosticService.note(this,"WAKE DIAG: otwarcie aplikacji, PID="+android.os.Process.myPid());
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(18,14,18,14);
         ScrollView s=new ScrollView(this);s.addView(l);setContentView(s);
-        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.3");title.setTextSize(24);l.addView(title);
+        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.4");title.setTextSize(24);l.addView(title);
         TextView help=new TextView(this);help.setText("Tylko na postoju. Naucz aplikację swojej sekwencji kliknięć QF, wróć tutaj i zakończ nagrywanie. Sprawdź podgląd przed jednorazową próbą. Jeśli któregoś kliknięcia nie uda się rozpoznać, nagranie trwa dalej, ale odtwarzanie niepełnego makra będzie zablokowane. Nie zmienia Media Pro ani BLE.");l.addView(help);
         status=new TextView(this);l.addView(status);
         button(l,"Włącz dostępność",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
