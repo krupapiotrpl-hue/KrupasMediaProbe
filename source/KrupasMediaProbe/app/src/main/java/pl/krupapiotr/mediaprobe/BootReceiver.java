@@ -18,6 +18,9 @@ public final class BootReceiver extends BroadcastReceiver {
 
     static void startBridge(Context c, String trigger) {
         if (!c.getSharedPreferences("krupas_config", Context.MODE_PRIVATE).getBoolean("auto", true)) return;
+        // If the service survived sleep, repair its BLE client directly.
+        // Do not repeatedly request a new foreground service from the background.
+        if(MediaBridgeService.requestBleRecovery())return;
         try {
             Intent run = new Intent(c, MediaBridgeService.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(run);

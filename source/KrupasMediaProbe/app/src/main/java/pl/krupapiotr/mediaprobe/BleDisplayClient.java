@@ -46,6 +46,7 @@ final class BleDisplayClient {
     private String status="STOP";
     private Runnable retryTask,timeoutTask;
     private long lastAttemptAt=-30000L;
+    private long retryDueElapsed, lastHealthCheck=-30000L;
     private static final long MIN_ATTEMPT_GAP_MS=6000L;
     private final Runnable notifyReady;
 
@@ -70,9 +71,16 @@ final class BleDisplayClient {
             }catch(Exception ignored){}
             fail("BLE WAKE - UTRATA GATT");
         }
+        long now=SystemClock.elapsedRealtime();
+        // Handler delays use uptime, so after deep sleep a stale operation can
+        // still look active even though its real-world timeout has passed.
+        if(scanning && now-lastAttemptAt>=12000L){fail("BLE WAKE - STARY SKAN");return;}
+        if(gatt!=null && now-startedConnect>=12000L){fail("BLE WAKE - STARY GATT");return;}
         if(scanning || gatt!=null)return;
-        long wait=MIN_ATTEMPT_GAP_MS-(SystemClock.elapsedRealtime()-lastAttemptAt);
-        retry((int)Math.max(0L,wait));
+        if(retryTask!=null && now<retryDueElapsed)return;
+        if(retryTask!=null){h.removeCallbacks(retryTask);retryTask=null;}
+        long wait=MIN_ATTEMPT_GAP_MS-(now-lastAttemptAt);
+        if(wait<=0L)attempt(); else retry((int)wait);
     }
     void stop(){running=false; cancelTasks(); stopScan(); cleanup(); queue.clear(); log("STOP");}
     private void cancelTasks(){if(retryTask!=null)h.removeCallbacks(retryTask);if(timeoutTask!=null)h.removeCallbacks(timeoutTask);retryTask=null;timeoutTask=null;}
@@ -255,7 +263,12 @@ final class BleDisplayClient {
         return result.toString().getBytes(StandardCharsets.UTF_8);
     }
     void watchdog(){
-        if(running && !ready && !scanning && gatt==null && retryTask==null)resume();
+        long now=SystemClock.elapsedRealtime();
+        // Validate the actual GATT even if the cached ready flag survived standby.
+        if(running && now-lastHealthCheck>=10000L){
+            lastHealthCheck=now;
+            resume();
+        }
         if(ready&&busy && SystemClock.elapsedRealtime()-startedConnect>15000) {
             // Guard only an actual stuck write: timestamps updated on enqueue below.
             if(lastWrite>0 && SystemClock.elapsedRealtime()-lastWrite>7000)fail("TIMEOUT BLE WRITE");
@@ -263,7 +276,15 @@ final class BleDisplayClient {
     }
     private long lastWrite;
     private void fail(String reason){cancelTasks();log(reason);stopScan();cleanup();failures++;retry(Math.min(30000,2000*(1<<Math.min(4,failures-1))));}
-    private void retry(int delay){ if(!running)return; if(retryTask!=null)h.removeCallbacks(retryTask);retryTask=()->{retryTask=null;attempt();};h.postDelayed(retryTask,delay);}
+    private void retry(int delay){
+        if(!running)return;
+        if(retryTask!=null)h.removeCallbacks(retryTask);
+        long now=SystemClock.elapsedRealtime();
+        long wait=Math.max(delay, Math.max(0L, MIN_ATTEMPT_GAP_MS-(now-lastAttemptAt)));
+        retryDueElapsed=now+wait;
+        retryTask=()->{retryTask=null;attempt();};
+        h.postDelayed(retryTask,wait);
+    }
     private void cleanup(){
         ready=false;busy=false;write=null;
         queue.clear(); // Discard obsolete titles and CLEAR commands on disconnect.

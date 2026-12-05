@@ -29,7 +29,14 @@ public final class MediaBridgeService extends Service {
     static final String ACTION_TEST_MP3="pl.krupapiotr.mediaprobe.TEST_MP3";
     static final String ACTION_TEST_PHONE="pl.krupapiotr.mediaprobe.TEST_PHONE";
     private static volatile boolean running;
+    private static volatile MediaBridgeService active;
     static boolean isRunning() { return running; }
+    static boolean requestBleRecovery() {
+        MediaBridgeService service=active;
+        if(service==null || !running)return false;
+        service.h.post(()->{if(active==service && service.ble!=null)service.ble.resume();});
+        return true;
+    }
     private final Handler h=new Handler(Looper.getMainLooper());
     private BleDisplayClient ble;
     private final SourceAnnouncement sourceAnnouncement = new SourceAnnouncement();
@@ -74,6 +81,7 @@ public final class MediaBridgeService extends Service {
         super.onCreate();
         foreground();
         running=true;
+        active=this;
         ble=new BleDisplayClient(this,()->{
             oldMedia="";oldMediaSource="";oldFreq="";oldStation="";oldDab="";sentMedia=sentRadio=sentStation=sentDab=0;
             sourceAnnouncement.reset();
@@ -120,6 +128,7 @@ public final class MediaBridgeService extends Service {
     }
     @Override public void onDestroy(){
         running=false;
+        if(active==this)active=null;
         h.removeCallbacks(loop);
         if(registered)unregisterReceiver(musicReceiver);
         if(wakeRegistered)unregisterReceiver(wakeReceiver);

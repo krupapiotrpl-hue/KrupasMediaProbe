@@ -32,12 +32,35 @@ public final class RadioAccessibilityService extends AccessibilityService {
         return age + (sampleError.isEmpty() ? "" : " / BŁĄD: " + sampleError);
     }
     private long lastStartRequest;
+    private boolean wakeHookRegistered;
+    private final android.content.BroadcastReceiver wakeHook = new android.content.BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context c, android.content.Intent i){
+            if(!connected)return;
+            lastStartRequest=android.os.SystemClock.elapsedRealtime();
+            BootReceiver.startBridge(RadioAccessibilityService.this,"ACCESSIBILITY_WAKE");
+        }
+    };
+    private void registerWakeHook(){
+        if(wakeHookRegistered)return;
+        android.content.IntentFilter f=new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON);
+        f.addAction(android.content.Intent.ACTION_USER_PRESENT);
+        try{
+            if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(wakeHook,f,android.content.Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(wakeHook,f);
+            wakeHookRegistered=true;
+        }catch(Exception e){AccessHealth.event(this,"WAKE_HOOK_ERROR "+e.getClass().getSimpleName());}
+    }
+    private void unregisterWakeHook(){
+        if(!wakeHookRegistered)return;
+        try{unregisterReceiver(wakeHook);}catch(Exception ignored){}
+        wakeHookRegistered=false;
+    }
     private long lastPhoneScan;
     private final Runnable sampler = new Runnable() {
         @Override public void run() {
             if (!connected) return;
             long uptime = android.os.SystemClock.elapsedRealtime();
-            if (uptime - lastStartRequest >= 15000 && !MediaBridgeService.isRunning()) {
+            if (uptime - lastStartRequest >= 15000) {
                 lastStartRequest = uptime;
                 BootReceiver.startBridge(RadioAccessibilityService.this, "ACCESSIBILITY_WATCHDOG");
             }
@@ -69,6 +92,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         lastSample = 0;
         sampleError = "";
         AccessHealth.event(this, "ACCESSIBILITY_CONNECTED");
+        registerWakeHook();
         BootReceiver.startBridge(this, "ACCESSIBILITY_CONNECTED");
         lastStartRequest = android.os.SystemClock.elapsedRealtime();
         handler.removeCallbacks(sampler);
@@ -81,8 +105,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
         // On some K706 firmware standby does not broadcast BOOT_COMPLETED.
         // A newly visible music window can request the already-idempotent service.
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                android.os.SystemClock.elapsedRealtime() - lastStartRequest > 60000 &&
-                (SourceRouter.isRadioPackage(pkg) || SourceRouter.isAudioPackage(pkg) || SourceRouter.isDabPackage(pkg))) {
+                android.os.SystemClock.elapsedRealtime() - lastStartRequest >= 15000 &&
+                (!MediaBridgeService.isRunning() || SourceRouter.isRadioPackage(pkg) || SourceRouter.isAudioPackage(pkg) || SourceRouter.isDabPackage(pkg))) {
             lastStartRequest = android.os.SystemClock.elapsedRealtime();
             BootReceiver.startBridge(this, "MEDIA_WINDOW");
         }
@@ -471,6 +495,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         connected = false;
         serviceConnected = false;
         handler.removeCallbacks(sampler);
+        unregisterWakeHook();
         AccessHealth.event(this, "ACCESSIBILITY_UNBOUND");
         return super.onUnbind(intent);
     }
@@ -478,6 +503,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         connected = false;
         serviceConnected = false;
         handler.removeCallbacks(sampler);
+        unregisterWakeHook();
         AccessHealth.event(this, "ACCESSIBILITY_DESTROYED");
         super.onDestroy();
     }
