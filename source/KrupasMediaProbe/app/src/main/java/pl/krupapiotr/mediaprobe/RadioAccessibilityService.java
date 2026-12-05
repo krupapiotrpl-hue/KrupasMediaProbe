@@ -36,6 +36,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
     private final android.content.BroadcastReceiver wakeHook = new android.content.BroadcastReceiver(){
         @Override public void onReceive(android.content.Context c, android.content.Intent i){
             if(!connected)return;
+            if(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction()) &&
+                    i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE,-1)!=android.bluetooth.BluetoothAdapter.STATE_ON)return;
             lastStartRequest=android.os.SystemClock.elapsedRealtime();
             BootReceiver.startBridge(RadioAccessibilityService.this,"ACCESSIBILITY_WAKE");
         }
@@ -44,8 +46,9 @@ public final class RadioAccessibilityService extends AccessibilityService {
         if(wakeHookRegistered)return;
         android.content.IntentFilter f=new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON);
         f.addAction(android.content.Intent.ACTION_USER_PRESENT);
+        f.addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED);
         try{
-            if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(wakeHook,f,android.content.Context.RECEIVER_NOT_EXPORTED);
+            if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(wakeHook,f,android.content.Context.RECEIVER_EXPORTED);
             else registerReceiver(wakeHook,f);
             wakeHookRegistered=true;
         }catch(Exception e){AccessHealth.event(this,"WAKE_HOOK_ERROR "+e.getClass().getSimpleName());}
