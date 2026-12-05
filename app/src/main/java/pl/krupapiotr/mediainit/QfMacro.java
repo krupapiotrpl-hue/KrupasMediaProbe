@@ -26,30 +26,33 @@ final class QfMacro {
     static String status(Context c){return prefs(c).getString("status","Makro: brak nagrania");}
     static void startRecord(Context c){
         if(busy()){status(c,"Najpierw zakończ bieżący tryb");return;}
-        draft=new JSONArray();cached=null;mode=1;until=now()+180000;
+        draft=new JSONArray();cached=null;lastClick=0;mode=1;until=now()+180000;QfDiagnosticService.arm(c);
         status(c,"NAGRYWANIE: przejdź do QF i klikaj powoli (minimum 1 s pomiędzy krokami).");
     }
     static void finishRecord(Context c){
         if(mode!=1){status(c,"Brak aktywnego nagrania do zapisania");return;}
-        mode=0;cached=null;
+        mode=0;cached=null;QfDiagnosticService.stop(c);
         if(draft.length()==0){status(c,"Brak wykrytych kliknięć; poprzednie makro pozostaje");return;}
         prefs(c).edit().putString("saved",draft.toString()).apply();
-        status(c,"Zapisano "+draft.length()+" kroków. Sprawdź podgląd.");
+        status(c,"Zapisano "+draft.length()+" kroków, w tym "+gaps(draft)+" nierozpoznanych. Sprawdź podgląd.");
     }
     static void cancel(Context c,String why){
         if(mode==0)return;mode=0;cached=null;announced=false;
         status(c,why+" — zatrzymano; poprzednie zapisane makro pozostaje");
     }
+    private static int gaps(JSONArray a){int g=0;for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null||o.optBoolean("gap")||o.optString("key").isEmpty()||o.optString("screen").isEmpty())g++;}return g;}
     private static JSONArray saved(Context c){try{return new JSONArray(prefs(c).getString("saved","[]"));}catch(JSONException e){return new JSONArray();}}
     static String preview(Context c){
         JSONArray a=saved(c);if(a.length()==0)return "Brak zapisanych kroków.";
         StringBuilder b=new StringBuilder();
         for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null)b.append(i+1).append(". ").append(o.optString("label")).append('\n');}
+        if(gaps(a)>0)b.append("\nOdtwarzanie zablokowane: nierozpoznane kroki: ").append(gaps(a));
         return b.toString();
     }
     static void startReplay(Context c){
         if(busy()){status(c,"Najpierw zakończ bieżący tryb");return;}
         replay=saved(c);if(replay.length()==0){status(c,"Brak makra");return;}
+        if(gaps(replay)>0){status(c,"TEST ZABLOKOWANY: nagranie ma "+gaps(replay)+" nierozpoznanych kroków");return;}
         mode=2;index=0;entered=false;announced=false;until=now()+90000;stepLimit=until;readyAt=0;
         status(c,"TEST UZBROJONY: przejdź do pierwszego ekranu QF");
     }
@@ -72,13 +75,13 @@ final class QfMacro {
         catch(Exception e){throw new IllegalStateException(e);}
     }
     private static final class Snapshot{
-        final String screen;final Map<String,Integer> counts;
-        Snapshot(String s,Map<String,Integer> c){screen=s;counts=c;}
+        final String screen;final Map<String,Integer> counts;final Set<String> clickable;final int window;final long time;
+        Snapshot(String s,Map<String,Integer> c,Set<String> a,int w){screen=s;counts=c;clickable=a;window=w;time=now();}
         boolean unique(String k){return counts.getOrDefault(k,0)==1;}
     }
     private static Snapshot snapshot(AccessibilityNodeInfo root){
         if(!allowed(root))return null;
-        TreeMap<String,Integer> counts=new TreeMap<>();
+        TreeMap<String,Integer> counts=new TreeMap<>();Set<String> clickable=new HashSet<>();
         ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(AccessibilityNodeInfo.obtain(root));
         ArrayList<String> parts=new ArrayList<>();int count=0;
         try{while(!q.isEmpty()){
@@ -88,29 +91,59 @@ final class QfMacro {
                 String key=selector(n);
                 if(!key.isEmpty()){
                     counts.put(key,counts.getOrDefault(key,0)+1);
+                    if(n.isEnabled()&&n.isClickable())clickable.add(key);
                     parts.add(key+"|"+n.isEnabled()+"|"+n.isSelected()+"|"+n.isChecked()+"|"+n.isClickable());
                 }
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo ch=n.getChild(i);if(ch!=null)q.add(ch);}
             }finally{n.recycle();}
         }}finally{while(!q.isEmpty())q.remove().recycle();}
         Collections.sort(parts);
-        return new Snapshot(hash(String.join("\n",parts)),counts);
+        return new Snapshot(hash(String.join("\n",parts)),counts,clickable,root.getWindowId());
+    }
+    private static String eventLabel(AccessibilityEvent e){
+        if(e.isPassword())return "[pole chronione]";
+        String d=norm(e.getContentDescription());
+        if(!d.isEmpty())return d;
+        for(CharSequence t:e.getText())if(!norm(t).isEmpty())return norm(t);
+        return "";
+    }
+    private static String fallback(AccessibilityEvent e,Snapshot snap){
+        if(snap==null||e.isPassword()||snap.window!=e.getWindowId()||now()-snap.time>1500)return "";
+        String cls=norm(e.getClassName());String name=eventLabel(e);
+        if(cls.isEmpty()||name.isEmpty())return "";
+        String match="";
+        for(String key:snap.clickable){
+            String[] p=key.split("\u001f",-1);
+            if(p.length!=4||!p[0].equals(cls)||!(name.equals(p[2])||name.equals(p[3]))||!snap.unique(key))continue;
+            if(!match.isEmpty())return "";
+            match=key;
+        }
+        return match;
     }
     static void event(AccessibilityService s,AccessibilityEvent e){
         if(mode!=1||e==null||e.getEventType()!=AccessibilityEvent.TYPE_VIEW_CLICKED||!PKG.equals(str(e.getPackageName())))return;
         if(now()>until){cancel(s,"Limit nagrywania");return;}
+        if(draft.length()>=MAX){finishRecord(s);return;}
         AccessibilityNodeInfo n=e.getSource();
-        if(n==null){cancel(s,"Kliknięcie bez dostępnego elementu");return;}
         try{
-            String k=selector(n);String name=label(n);
-            if(k.isEmpty()||cached==null||!cached.unique(k)||draft.length()>=MAX||!n.isEnabled()){
-                cancel(s,"Nie można bezpiecznie zapisać kliknięcia: "+name);return;
+            Snapshot before=cached;
+            boolean fresh=before!=null&&before.window==e.getWindowId()&&now()-before.time<=1500;
+            String k="",name=eventLabel(e),method="BRAK";
+            if(!e.isPassword()&&n!=null&&fresh&&n.isEnabled()){
+                String candidate=selector(n);
+                if(!candidate.isEmpty()&&before.unique(candidate)){k=candidate;method="SOURCE";name=label(n);}
             }
-            if(lastClick!=0&&now()-lastClick<450&&draft.length()>0){cancel(s,"Kliknięcia zbyt szybkie; nagraj ponownie");return;}
-            JSONObject step=new JSONObject();step.put("key",k);step.put("screen",cached.screen);step.put("label",name);
+            if(k.isEmpty()&&fresh){k=fallback(e,before);if(!k.isEmpty())method="EVENT";}
+            boolean fast=lastClick!=0&&now()-lastClick<450;
+            boolean gap=k.isEmpty()||fast;
+            if(name.isEmpty())name="[bez etykiety]";
+            JSONObject step=new JSONObject();step.put("key",gap?"":k);step.put("screen",gap?"":before.screen);
+            step.put("label",gap?"[NIEROZPOZNANY] "+name:name);step.put("gap",gap);
             draft.put(step);lastClick=now();cached=null;
-            status(s,"NAGRANO "+draft.length()+": "+name);
-        }catch(JSONException ex){cancel(s,"Błąd zapisu");}finally{n.recycle();}
+            status(s,"NAGRANO "+draft.length()+": "+step.optString("label")+" / "+method+
+                " / source="+(n!=null)+" / window="+e.getWindowId()+" / snapshot="+fresh+" / class="+norm(e.getClassName())+
+                (fast?" / zbyt szybkie kliknięcie":""));
+        }catch(JSONException ex){cancel(s,"Błąd zapisu");}finally{if(n!=null)n.recycle();}
     }
     static void poll(AccessibilityService s){
         if(!busy())return;

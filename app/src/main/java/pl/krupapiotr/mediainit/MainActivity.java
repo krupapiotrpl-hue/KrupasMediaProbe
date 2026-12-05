@@ -16,8 +16,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);
         LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(18,14,18,14);
         ScrollView s=new ScrollView(this);s.addView(l);setContentView(s);
-        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.0");title.setTextSize(24);l.addView(title);
-        TextView help=new TextView(this);help.setText("Tylko na postoju. Naucz aplikację swojej sekwencji kliknięć QF, wróć tutaj i zakończ nagrywanie. Sprawdź podgląd przed jednorazową próbą. Nie zmienia Media Pro ani BLE.");l.addView(help);
+        TextView title=new TextView(this);title.setText("QF MEDIA Init 0.2.1");title.setTextSize(24);l.addView(title);
+        TextView help=new TextView(this);help.setText("Tylko na postoju. Naucz aplikację swojej sekwencji kliknięć QF, wróć tutaj i zakończ nagrywanie. Sprawdź podgląd przed jednorazową próbą. Jeśli któregoś kliknięcia nie uda się rozpoznać, nagranie trwa dalej, ale odtwarzanie niepełnego makra będzie zablokowane. Nie zmienia Media Pro ani BLE.");l.addView(help);
         status=new TextView(this);l.addView(status);
         button(l,"Włącz dostępność",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         button(l,"Nagraj nowe makro",()->{if(QfDiagnosticService.connected)QfMacro.startRecord(this);else Toast.makeText(this,"Włącz dostępność",Toast.LENGTH_LONG).show();});

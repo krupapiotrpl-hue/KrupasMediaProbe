@@ -1,3 +1,5 @@
 # QF MEDIA Init 0.2.0 — makro uczone ręcznie
 Oddzielna aplikacja Android (pl.krupapiotr.mediainit), na osobnej gałęzi. Nie zmienia KMP.
 Tylko na postoju: włącz dostępność, wybierz Nagraj nowe makro, przejdź ręcznie do QF, klikaj co najmniej co sekundę. Wróć, zakończ i zapisz, sprawdź podgląd, uzbrój jednorazowy test, ręcznie przejdź na identyczny ekran początkowy. Przed każdym kliknięciem sprawdzany jest odcisk ekranu i jednoznaczny selektor. Powrót do aplikacji lub opuszczenie QF w trakcie odtwarzania przerywa test. Brak gestów po współrzędnych, brak autostartu. Tylko zdarzenia kliknięcia w com.qf.vehicle; ekrany innego pakietu, przewijanie, systemowy klawisz Wstecz i pola edycyjne nie są nagrywane. Jeżeli QF nie emituje zdarzeń dostępności, zbierz raport diagnostyczny. Wykonane żądanie kliknięcia nie jest potwierdzeniem działania MEDIA.
+
+0.2.1: zdarzenie bez source nie kończy nagrania; dopasowanie do świeżego odcisku tego samego okna po dokładnej etykiecie i klasie, wyłącznie jednoznaczne klikalne elementy. Braki są widoczne i blokują odtwarzanie. Diagnostyka ekranu startuje wraz z nauką.

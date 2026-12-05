@@ -18,7 +18,7 @@ public final class QfDiagnosticService extends AccessibilityService {
     private final Handler h=new Handler(Looper.getMainLooper());
     static boolean active(){return until>SystemClock.elapsedRealtime();}
     static String state(Context c){return active()?"Zapis aktywny: "+((until-SystemClock.elapsedRealtime()+999)/1000)+" s":"Zapis nieaktywny";}
-    static void arm(Context c){until=SystemClock.elapsedRealtime()+180000;last="";c.getSharedPreferences("diag",0).edit().putString("log","QF MEDIA Init 0.2.0 — DIAGNOSTYKA\n").apply();note(c,"START diagnostyki QF");}
+    static void arm(Context c){until=SystemClock.elapsedRealtime()+180000;last="";c.getSharedPreferences("diag",0).edit().putString("log","QF MEDIA Init 0.2.1 — DIAGNOSTYKA\n").apply();note(c,"START diagnostyki QF");}
     static void stop(Context c){if(until!=0){until=0;note(c,"KONIEC zapisu");}}
     static void note(Context c,String x){
         android.content.SharedPreferences p=c.getSharedPreferences("diag",0);
