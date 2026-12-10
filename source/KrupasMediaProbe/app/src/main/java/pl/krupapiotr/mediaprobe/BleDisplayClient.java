@@ -42,12 +42,12 @@ final class BleDisplayClient {
     private long startedConnect;
     private int negotiatedMtu=23;
     private boolean servicesRequested;
-    private int failures;
+    private int failures, scanFailures;
     private String status="STOP";
     private Runnable retryTask,timeoutTask;
     private long lastAttemptAt=-30000L;
     private long retryDueElapsed, lastHealthCheck=-30000L;
-    private static final long MIN_ATTEMPT_GAP_MS=6000L;
+    private static final long MIN_ATTEMPT_GAP_MS=2500L;
     private final Runnable notifyReady;
 
     BleDisplayClient(Context c,Runnable onReady) {context=c.getApplicationContext();notifyReady=onReady;}
@@ -74,8 +74,8 @@ final class BleDisplayClient {
         long now=SystemClock.elapsedRealtime();
         // Handler delays use uptime, so after deep sleep a stale operation can
         // still look active even though its real-world timeout has passed.
-        if(scanning && now-lastAttemptAt>=12000L){fail("BLE WAKE - STARY SKAN");return;}
-        if(gatt!=null && now-startedConnect>=12000L){fail("BLE WAKE - STARY GATT");return;}
+        if(scanning && now-lastAttemptAt>=9000L){fail("BLE WAKE - STARY SKAN");return;}
+        if(gatt!=null && now-startedConnect>=11000L){fail("BLE WAKE - STARY GATT");return;}
         if(scanning || gatt!=null)return;
         if(retryTask!=null && now<retryDueElapsed)return;
         if(retryTask!=null){h.removeCallbacks(retryTask);retryTask=null;}
@@ -103,16 +103,20 @@ final class BleDisplayClient {
         try{
             scanner=adapter.getBluetoothLeScanner();
             if(scanner==null){log("BRAK SKANERA BLE");retry(6000);return;}
-            scanning=true;log("SZUKAM ZAFIRA-DISPLAY");
-            // Android may pause unfiltered scans when the screen turns off.
-            // These OR filters preserve the original name/service match.
-            scanner.startScan(Arrays.asList(
+            // First pass: filtered scan still works with the K706 screen asleep.
+            // If ESP is not found, alternate with an unfiltered foreground scan:
+            // some Android stacks omit its name/service UUID from the first packet.
+            boolean broad=(scanFailures & 1)!=0;
+            scanning=true;log("SZUKAM ZAFIRA-DISPLAY / "+(broad?"PEŁNY":"FILTROWANY"));
+            ScanSettings settings=new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+            if(broad)scanner.startScan(null,settings,scanCallback);
+            else scanner.startScan(Arrays.asList(
                     new ScanFilter.Builder().setDeviceName(NAME).build(),
                     new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build()),
-                    new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-                    scanCallback);
+                    settings,scanCallback);
             timeoutTask=()->{if(scanning){stopScan();fail("SKANOWANIE - BRAK ESP");}};
-            h.postDelayed(timeoutTask,12000);
+            h.postDelayed(timeoutTask,8500);
         }catch(SecurityException ex){fail("BRAK UPRAWNIEŃ "+ex.getMessage());}
         catch(Exception ex){fail("SCAN: "+ex.getClass().getSimpleName());}
     }
@@ -121,29 +125,37 @@ final class BleDisplayClient {
         scanning=false;
         try{if(scanner!=null)scanner.stopScan(scanCallback);}catch(Exception ignored){}
     }
+    // Android delivers ScanCallback on Binder threads. Serialize BLE state changes
+    // on the main Handler, as for the GATT callbacks, to avoid scan/timeout races.
     private final ScanCallback scanCallback=new ScanCallback(){
         @Override public void onScanResult(int callbackType,ScanResult result){
-            if(!scanning||result==null)return;
-            String n="";
-            try{
-                if(result.getScanRecord()!=null)n=result.getScanRecord().getDeviceName();
-                if((n==null||n.isEmpty())&&result.getDevice()!=null)n=result.getDevice().getName();
-            }catch(SecurityException ignored){}
-            boolean matchingService=false;
-            if(result.getScanRecord()!=null && result.getScanRecord().getServiceUuids()!=null) {
-                for(android.os.ParcelUuid id:result.getScanRecord().getServiceUuids()) {
-                    if(SERVICE.equals(id.getUuid())){matchingService=true;break;}
-                }
-            }
-            if(NAME.equalsIgnoreCase(n) || matchingService){
-                BluetoothDevice device=result.getDevice();
-                stopScan();
-                if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
-                connect(device);
+            h.post(()->acceptScanResult(result));
+        }
+        @Override public void onScanFailed(int errorCode){
+            h.post(()->{if(scanning){stopScan();fail("SCAN ERROR "+errorCode);}});
+        }
+    };
+    private void acceptScanResult(ScanResult result){
+        if(!running||!scanning||result==null)return;
+        String n="";
+        try{
+            if(result.getScanRecord()!=null)n=result.getScanRecord().getDeviceName();
+            if((n==null||n.isEmpty())&&result.getDevice()!=null)n=result.getDevice().getName();
+        }catch(SecurityException ignored){}
+        boolean matchingService=false;
+        if(result.getScanRecord()!=null && result.getScanRecord().getServiceUuids()!=null){
+            for(ParcelUuid id:result.getScanRecord().getServiceUuids()){
+                if(SERVICE.equals(id.getUuid())){matchingService=true;break;}
             }
         }
-        @Override public void onScanFailed(int errorCode){if(scanning){stopScan();fail("SCAN ERROR "+errorCode);}}
-    };
+        if((n!=null && NAME.equalsIgnoreCase(n.trim()))||matchingService){
+            BluetoothDevice device=result.getDevice();
+            if(device==null)return;
+            stopScan();
+            if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
+            connect(device);
+        }
+    }
     private void connect(BluetoothDevice device){
         if(!running)return;
         log("ŁĄCZĘ GATT");startedConnect=SystemClock.elapsedRealtime();servicesRequested=false;negotiatedMtu=23;
@@ -188,7 +200,7 @@ final class BleDisplayClient {
                 writeType=BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
             else {fail("CHAR ESP NIE OBSŁUGUJE WRITE (PROP="+properties+")");return;}
             if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
-            failures=0;ready=true;busy=false;
+            failures=0;scanFailures=0;ready=true;busy=false;
             queue.clear(); // Never replay previous BLE session on reconnection.
             log("BLE OK ZAFIRA-DISPLAY / WRITE="+(writeType==1?"NO_RESPONSE":"DEFAULT"));
             notifyReady.run();
@@ -273,7 +285,7 @@ final class BleDisplayClient {
     void watchdog(){
         long now=SystemClock.elapsedRealtime();
         // Validate the actual GATT even if the cached ready flag survived standby.
-        if(running && now-lastHealthCheck>=6000L){
+        if(running && now-lastHealthCheck>=3500L){
             lastHealthCheck=now;
             resume();
         }
@@ -283,7 +295,14 @@ final class BleDisplayClient {
         }
     }
     private long lastWrite;
-    private void fail(String reason){cancelTasks();log(reason);stopScan();cleanup();failures++;retry(Math.min(30000,2000*(1<<Math.min(4,failures-1))));}
+    private void fail(String reason){
+        cancelTasks();log(reason);stopScan();cleanup();
+        if(reason.startsWith("SKANOWANIE") || reason.startsWith("SCAN ERROR"))scanFailures++;
+        failures++;
+        // Reconnect promptly when the ESP comes up after the Android head unit.
+        // Bound retries to avoid continuous GATT/scanner churn.
+        retry(Math.min(8000,1000*(1<<Math.min(3,failures-1))));
+    }
     private void retry(int delay){
         if(!running)return;
         if(retryTask!=null)h.removeCallbacks(retryTask);
