@@ -29,6 +29,13 @@ import java.util.UUID;
 /** Self-healing BLE GATT client, independent of FM/MP3 routing. */
 final class BleDisplayClient {
     private static final String NAME="ZAFIRA-DISPLAY";
+    private static final String TELEMETRY_NAME="ZAFIRA-TELEMETRY";
+    private static final UUID TELEMETRY_SERVICE=UUID.fromString("6fbd1001-7c40-4a16-93c5-6c0c70696f74");
+    private static final UUID TELEMETRY_CHAR=UUID.fromString("6fbd0003-7c40-4a16-93c5-6c0c70696f74");
+    private BluetoothGattCharacteristic telemetry;
+    private Runnable telemetryTask, telemetryTimeout;
+    private boolean readingTelemetry;
+    private static final java.util.regex.Pattern TELEMETRY_FORMAT=java.util.regex.Pattern.compile("M=([01US]);T=(--|-?[0-9]{1,3});Q=([012])");
     private static final UUID SERVICE=UUID.fromString("6fbd0001-7c40-4a16-93c5-6c0c70696f74");
     private static final UUID CHAR=UUID.fromString("6fbd0002-7c40-4a16-93c5-6c0c70696f74");
     private final Context context;
@@ -52,7 +59,7 @@ final class BleDisplayClient {
 
     BleDisplayClient(Context c,Runnable onReady) {context=c.getApplicationContext();notifyReady=onReady;}
     String status(){return status;}
-    boolean ready(){return ready;}
+    boolean ready(){return ready && write!=null;} // Only the legacy write channel is ready for media TX.
 
     private boolean has(String permission){return Build.VERSION.SDK_INT<23||context.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
     private boolean permitted(){
@@ -107,13 +114,15 @@ final class BleDisplayClient {
             // If ESP is not found, alternate with an unfiltered foreground scan:
             // some Android stacks omit its name/service UUID from the first packet.
             boolean broad=(scanFailures & 1)!=0;
-            scanning=true;log("SZUKAM ZAFIRA-DISPLAY / "+(broad?"PEŁNY":"FILTROWANY"));
+            scanning=true;log("SZUKAM ZAFIRA-DISPLAY / TELEMETRY / "+(broad?"PEŁNY":"FILTROWANY"));
             ScanSettings settings=new ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
             if(broad)scanner.startScan(null,settings,scanCallback);
             else scanner.startScan(Arrays.asList(
                     new ScanFilter.Builder().setDeviceName(NAME).build(),
-                    new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build()),
+                    new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build(),
+                    new ScanFilter.Builder().setDeviceName(TELEMETRY_NAME).build(),
+                    new ScanFilter.Builder().setServiceUuid(new ParcelUuid(TELEMETRY_SERVICE)).build()),
                     settings,scanCallback);
             timeoutTask=()->{if(scanning){stopScan();fail("SKANOWANIE - BRAK ESP");}};
             h.postDelayed(timeoutTask,8500);
@@ -145,10 +154,10 @@ final class BleDisplayClient {
         boolean matchingService=false;
         if(result.getScanRecord()!=null && result.getScanRecord().getServiceUuids()!=null){
             for(ParcelUuid id:result.getScanRecord().getServiceUuids()){
-                if(SERVICE.equals(id.getUuid())){matchingService=true;break;}
+                if(SERVICE.equals(id.getUuid())||TELEMETRY_SERVICE.equals(id.getUuid())){matchingService=true;break;}
             }
         }
-        if((n!=null && NAME.equalsIgnoreCase(n.trim()))||matchingService){
+        if((n!=null && (NAME.equalsIgnoreCase(n.trim())||TELEMETRY_NAME.equalsIgnoreCase(n.trim())))||matchingService){
             BluetoothDevice device=result.getDevice();
             if(device==null)return;
             stopScan();
@@ -189,6 +198,18 @@ final class BleDisplayClient {
         @Override public void onServicesDiscovered(BluetoothGatt source,int status){h.post(()->{
             if(source!=gatt||!running)return;
             if(status!=BluetoothGatt.GATT_SUCCESS){fail("DISCOVERY "+status);return;}
+            BluetoothGattService ts=source.getService(TELEMETRY_SERVICE);
+            if(ts!=null){
+                telemetry=ts.getCharacteristic(TELEMETRY_CHAR);
+                if(telemetry==null || (telemetry.getProperties() & BluetoothGattCharacteristic.PROPERTY_READ)==0){
+                    fail("TELEMETRY - BRAK CHAR READ");return;
+                }
+                if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
+                failures=0;scanFailures=0;ready=true;busy=false;write=null;queue.clear();
+                log("BLE OK ZAFIRA-TELEMETRY / READ ONLY");
+                pollTelemetry();
+                return; // No display writes or ready callback in diagnostic mode.
+            }
             BluetoothGattService s=source.getService(SERVICE);
             write=s==null?null:s.getCharacteristic(CHAR);
             if(write==null){fail("BRAK CHAR WRITE - SPRAWDŹ UUID ESP");return;}
@@ -206,6 +227,15 @@ final class BleDisplayClient {
             notifyReady.run();
             sendNext();
         });}
+        @Override public void onCharacteristicRead(BluetoothGatt source,BluetoothGattCharacteristic ch,int status){
+            byte[] value=ch.getValue();
+            final byte[] copy=value==null?null:value.clone();
+            h.post(()->acceptTelemetry(source,ch,copy,status));
+        }
+        @Override public void onCharacteristicRead(BluetoothGatt source,BluetoothGattCharacteristic ch,byte[] value,int status){
+            final byte[] copy=value==null?null:value.clone();
+            h.post(()->acceptTelemetry(source,ch,copy,status));
+        }
         @Override public void onCharacteristicWrite(BluetoothGatt source,BluetoothGattCharacteristic ch,int status){h.post(()->{
             if(source!=gatt || !ready)return;
             if(writeType==BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)return; // locally paced
@@ -214,6 +244,39 @@ final class BleDisplayClient {
             else fail("BLE WRITE STATUS "+status);
         });}
     };
+    private void pollTelemetry(){
+        if(!running||!ready||gatt==null||telemetry==null||readingTelemetry)return;
+        try{
+            readingTelemetry=true;
+            if(!gatt.readCharacteristic(telemetry)){fail("TELEMETRY READ FALSE");return;}
+            final BluetoothGatt current=gatt;
+            telemetryTimeout=()->{if(gatt==current&&readingTelemetry)fail("TELEMETRY READ TIMEOUT");};
+            h.postDelayed(telemetryTimeout,4000);
+        }catch(Exception ex){fail("TELEMETRY READ "+ex.getClass().getSimpleName());}
+    }
+    private void acceptTelemetry(BluetoothGatt source,BluetoothGattCharacteristic ch,byte[] value,int status){
+        if(!running||source!=gatt||!ready||telemetry==null||!readingTelemetry||!TELEMETRY_CHAR.equals(ch.getUuid()))return;
+        readingTelemetry=false;
+        if(telemetryTimeout!=null)h.removeCallbacks(telemetryTimeout);
+        telemetryTimeout=null;
+        if(status!=BluetoothGatt.GATT_SUCCESS||value==null){fail("TELEMETRY GATT "+status);return;}
+        String raw=new String(value,StandardCharsets.US_ASCII).trim();
+        java.util.regex.Matcher m=TELEMETRY_FORMAT.matcher(raw);
+        String media="U",temp="--";int quality=0;
+        if(m.matches()){
+            int q=Integer.parseInt(m.group(3));
+            String t=m.group(2);
+            if((q==0)==t.equals("--")){
+                media=m.group(1);temp=t;quality=q;
+            }
+        }
+        context.getSharedPreferences("krupas_diag",0).edit()
+            .putString("telemetry_media",media).putString("telemetry_temp",temp)
+            .putInt("telemetry_quality",quality).putString("telemetry_raw",raw)
+            .putLong("telemetry_at",SystemClock.elapsedRealtime()).apply();
+        telemetryTask=this::pollTelemetry;
+        h.postDelayed(telemetryTask,1000);
+    }
     private void discover(BluetoothGatt source){
         if(servicesRequested||source!=gatt)return;
         servicesRequested=true;
@@ -233,7 +296,7 @@ final class BleDisplayClient {
             if(!running)start();
             // Fresh state is resent by MediaBridgeService after reconnect.
             // Old media/stop frames must never outlive the BLE connection.
-            if(!ready)return;
+            if(!ready || write==null)return;
             if(s.equals(queue.peekLast()))return;
             if(queue.size()>=20){
                 // Do not remove an in-flight confirmed write.
@@ -313,7 +376,13 @@ final class BleDisplayClient {
         h.postDelayed(retryTask,wait);
     }
     private void cleanup(){
-        ready=false;busy=false;write=null;
+        ready=false;busy=false;write=null;telemetry=null;readingTelemetry=false;
+        if(telemetryTask!=null)h.removeCallbacks(telemetryTask);
+        if(telemetryTimeout!=null)h.removeCallbacks(telemetryTimeout);
+        telemetryTask=null;telemetryTimeout=null;
+        context.getSharedPreferences("krupas_diag",0).edit()
+            .remove("telemetry_at").remove("telemetry_media").remove("telemetry_temp")
+            .remove("telemetry_quality").remove("telemetry_raw").apply();
         queue.clear(); // Discard obsolete titles and CLEAR commands on disconnect.
         BluetoothGatt old=gatt;gatt=null;
         safeClose(old);
