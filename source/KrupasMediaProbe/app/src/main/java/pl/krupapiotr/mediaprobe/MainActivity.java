@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Dostępność",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         addButton(buttons,"Telefon",()->requestPhone());
         addButton(buttons,"Start BLE",()->startBridge(null));
+        addButton(buttons,"Przywróć MEDIA",()->offerMediaRecovery());
         addButton(buttons,"Test FM",()->startBridge(MediaBridgeService.ACTION_TEST_FM));
         addButton(buttons,"Test MP3",()->startBridge(MediaBridgeService.ACTION_TEST_MP3));
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
@@ -79,6 +80,37 @@ public final class MainActivity extends Activity {
         }
     }
     @Override public void onRequestPermissionsResult(int rc,String[] perms,int[] grants){super.onRequestPermissionsResult(rc,perms,grants);startBridge(null);}
+    private long mediaOffMs(){
+        android.content.SharedPreferences d=getSharedPreferences("krupas_diag",0);
+        long now=android.os.SystemClock.elapsedRealtime();
+        long at=d.getLong("telemetry_at",-1L),since=d.getLong("media_off_since",-1L);
+        if(at<0L||since<0L||now<at||at<since||now-at>3500L
+                ||!"0".equals(d.getString("telemetry_media","U"))||d.getInt("telemetry_quality",0)!=1)return -1L;
+        return at-since;
+    }
+    private String mediaRecoveryStatus(){
+        long off=mediaOffMs();
+        if(off>=10000L)return "OFF potwierdzone / "+(off/1000L)+" s / można otworzyć QF na postoju";
+        if(off>=0L)return "OFF / potwierdzanie "+(off/1000L)+"/10 s";
+        return "czuwanie / brak potwierdzonego OFF";
+    }
+    private void offerMediaRecovery(){
+        if(mediaOffMs()<10000L){
+            android.widget.Toast.makeText(this,"Brak potwierdzonego MEDIA OFF przez 10 s",android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Przywrócenie MEDIA")
+            .setMessage("Tylko na postoju. Otworzy QF MEDIA Init; makro nie zostanie uruchomione automatycznie. Sprawdź kompletność makra przed testem.")
+            .setNegativeButton("Anuluj",null)
+            .setPositiveButton("Jestem na postoju",(dialog,which)->{
+                if(mediaOffMs()<10000L){android.widget.Toast.makeText(this,"Stan MEDIA zmienił się lub dane wygasły",android.widget.Toast.LENGTH_LONG).show();return;}
+                try{
+                    Intent i=getPackageManager().getLaunchIntentForPackage("pl.krupapiotr.mediainit");
+                    if(i==null)throw new IllegalStateException("QF MEDIA Init unavailable");
+                    startActivity(i);
+                }catch(Exception e){android.widget.Toast.makeText(this,"Nie można otworzyć QF MEDIA Init",android.widget.Toast.LENGTH_LONG).show();}
+            }).show();
+    }
     private String telemetrySummary(android.content.SharedPreferences d){
         long at=d.getLong("telemetry_at",-1L);
         long age=android.os.SystemClock.elapsedRealtime()-at;
@@ -97,6 +129,7 @@ public final class MainActivity extends Activity {
         status.setText("WERSJA: "+getAppVersion()+" / pl.krupapiotr.mediaprobe\n"+
                 "BLE: "+d.getString("ble","BRAK")+"\n"+
                 "TELEMETRIA: "+telemetrySummary(d)+"\n"+
+                "MEDIA ASSIST: "+mediaRecoveryStatus()+"\n"+
                 "OSTATNIA TRANSMISJA: "+d.getString("last_tx","BRAK")+"\n"+
                 "ŹRÓDŁO: "+d.getString("route","BRAK")+"\n"+
                 "MP3: "+d.getString("media_status","BRAK")+"\n"+
