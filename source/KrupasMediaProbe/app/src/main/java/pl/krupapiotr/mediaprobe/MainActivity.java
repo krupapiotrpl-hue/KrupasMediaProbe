@@ -79,6 +79,16 @@ public final class MainActivity extends Activity {
         }
     }
     @Override public void onRequestPermissionsResult(int rc,String[] perms,int[] grants){super.onRequestPermissionsResult(rc,perms,grants);startBridge(null);}
+    private String telemetrySummary(android.content.SharedPreferences d){
+        long at=d.getLong("telemetry_at",-1L);
+        long age=android.os.SystemClock.elapsedRealtime()-at;
+        if(at<0L||age<0L||age>5000L)return "brak świeżej telemetrii";
+        String m=d.getString("telemetry_media","U");
+        String media="1".equals(m)?"ON (bit B5.1)":"0".equals(m)?"OFF (bit B5.1)":"S".equals(m)?"nieaktualne":"nieznane";
+        int q=d.getInt("telemetry_quality",0);
+        String t=q==0?"—":d.getString("telemetry_temp","--")+" °C"+(q==2?" (nieaktualne)":"");
+        return "MEDIA: "+media+" / PŁYN: "+t+"\nESP: "+d.getString("telemetry_raw","—");
+    }
     private void refresh(){
         if(status==null)return;
         android.content.SharedPreferences d=getSharedPreferences("krupas_diag",0);
@@ -86,6 +96,7 @@ public final class MainActivity extends Activity {
 
         status.setText("WERSJA: "+getAppVersion()+" / pl.krupapiotr.mediaprobe\n"+
                 "BLE: "+d.getString("ble","BRAK")+"\n"+
+                "TELEMETRIA: "+telemetrySummary(d)+"\n"+
                 "OSTATNIA TRANSMISJA: "+d.getString("last_tx","BRAK")+"\n"+
                 "ŹRÓDŁO: "+d.getString("route","BRAK")+"\n"+
                 "MP3: "+d.getString("media_status","BRAK")+"\n"+
