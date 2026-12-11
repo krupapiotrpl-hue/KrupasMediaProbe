@@ -35,6 +35,7 @@ final class BleDisplayClient {
     private BluetoothGattCharacteristic telemetry;
     private Runnable telemetryTask, telemetryTimeout;
     private boolean readingTelemetry;
+    private long offSince=-1L, previousTelemetryAt=-1L;
     private static final java.util.regex.Pattern TELEMETRY_FORMAT=java.util.regex.Pattern.compile("M=([01US]);T=(--|-?[0-9]{1,3});Q=([012])");
     private static final UUID SERVICE=UUID.fromString("6fbd0001-7c40-4a16-93c5-6c0c70696f74");
     private static final UUID CHAR=UUID.fromString("6fbd0002-7c40-4a16-93c5-6c0c70696f74");
@@ -270,10 +271,16 @@ final class BleDisplayClient {
                 media=m.group(1);temp=t;quality=q;
             }
         }
+        long now=SystemClock.elapsedRealtime();
+        if("0".equals(media)&&quality==1){
+            if(offSince<0L||previousTelemetryAt<0L||now-previousTelemetryAt>3500L)offSince=now;
+        }else offSince=-1L;
+        previousTelemetryAt=now;
         context.getSharedPreferences("krupas_diag",0).edit()
+            .putLong("media_off_since",offSince)
             .putString("telemetry_media",media).putString("telemetry_temp",temp)
             .putInt("telemetry_quality",quality).putString("telemetry_raw",raw)
-            .putLong("telemetry_at",SystemClock.elapsedRealtime()).apply();
+            .putLong("telemetry_at",now).apply();
         telemetryTask=this::pollTelemetry;
         h.postDelayed(telemetryTask,1000);
     }
@@ -379,9 +386,9 @@ final class BleDisplayClient {
         ready=false;busy=false;write=null;telemetry=null;readingTelemetry=false;
         if(telemetryTask!=null)h.removeCallbacks(telemetryTask);
         if(telemetryTimeout!=null)h.removeCallbacks(telemetryTimeout);
-        telemetryTask=null;telemetryTimeout=null;
+        telemetryTask=null;telemetryTimeout=null;offSince=-1L;previousTelemetryAt=-1L;
         context.getSharedPreferences("krupas_diag",0).edit()
-            .remove("telemetry_at").remove("telemetry_media").remove("telemetry_temp")
+            .remove("media_off_since").remove("telemetry_at").remove("telemetry_media").remove("telemetry_temp")
             .remove("telemetry_quality").remove("telemetry_raw").apply();
         queue.clear(); // Discard obsolete titles and CLEAR commands on disconnect.
         BluetoothGatt old=gatt;gatt=null;
