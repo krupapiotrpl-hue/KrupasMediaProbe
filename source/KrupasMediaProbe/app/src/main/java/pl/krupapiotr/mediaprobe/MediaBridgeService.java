@@ -34,7 +34,12 @@ public final class MediaBridgeService extends Service {
     static boolean requestBleRecovery() {
         MediaBridgeService service=active;
         if(service==null || !running)return false;
-        service.h.post(()->{if(active==service && service.ble!=null)service.ble.resume();});
+        service.h.post(()->{
+            if(active!=service || service.ble==null)return;
+            service.ble.wake();
+            service.h.removeCallbacks(service.loop);
+            service.h.post(service.loop);
+        });
         return true;
     }
     private final Handler h=new Handler(Looper.getMainLooper());
@@ -327,8 +332,12 @@ public final class MediaBridgeService extends Service {
                 "AKTYWNE / pkg="+notificationCall.pkg+" / numer="+notificationCall.hasNumber:
                 "BRAK");
         // End signals are explicit: HFP TERMINATED, telephony IDLE transition or UI ended.
-        long endAt = Math.max(phoneUi.getLong("ended_seen",0),
-                Math.max(hfp==null?0:hfp.endedAt(),phone==null?0:phone.endedAt()));
+        // A generic OEM screen can show an end label while a real call is still active.
+        // Do not let weak UI end evidence override a current strong call signal.
+        long uiEndAt = (hfpActive || localCall || audioCandidate) ? 0L : phoneUi.getLong("ended_seen",0);
+        long hfpEndAt = hfpActive || localCall ? 0L : (hfp==null?0:hfp.endedAt());
+        long localEndAt = localCall || hfpActive ? 0L : (phone==null?0:phone.endedAt());
+        long endAt = Math.max(uiEndAt, Math.max(hfpEndAt, localEndAt));
         boolean ongoingCall = callTracker.update(now,callConfirmed,endAt);
         String evidence = hfpActive ? "HFP" : localCall ? "TELEFONIA" :
                 uiCall ? "OKNO ROZMOWY" : audioCandidate ? "AUDIO BT" :
