@@ -7,6 +7,14 @@ import android.service.notification.StatusBarNotification;
 
 public class MediaProbeNotificationService extends NotificationListenerService {
     private static volatile MediaProbeNotificationService connected;
+    private long lastBridgeRequest = -30000L;
+    private void recoverBridgeFromEvent() {
+        if (MediaBridgeService.isRunning()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastBridgeRequest < 15000L) return;
+        lastBridgeRequest = now;
+        BootReceiver.startBridge(this, "NOTIFICATION_EVENT");
+    }
     static boolean isConnected() { return connected != null; }
     @Override public void onListenerConnected() {
         super.onListenerConnected();
@@ -146,6 +154,7 @@ public class MediaProbeNotificationService extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || sbn.getNotification() == null) return;
+        if (!getPackageName().equals(sbn.getPackageName())) recoverBridgeFromEvent();
         Notification n = sbn.getNotification();
         Bundle e = n.extras;
         String title = text(e, Notification.EXTRA_TITLE);
