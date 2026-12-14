@@ -64,7 +64,7 @@ final class BleDisplayClient {
 
     private boolean has(String permission){return Build.VERSION.SDK_INT<23||context.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
     private boolean permitted(){
-        if(Build.VERSION.SDK_INT>=31)return has(Manifest.permission.BLUETOOTH_SCAN)&&has(Manifest.permission.BLUETOOTH_CONNECT);
+        if(Build.VERSION.SDK_INT>=31 && context.getApplicationInfo().targetSdkVersion>=31)return has(Manifest.permission.BLUETOOTH_SCAN)&&has(Manifest.permission.BLUETOOTH_CONNECT);
         return has(Manifest.permission.ACCESS_FINE_LOCATION);
     }
     private void log(String s){status=s;context.getSharedPreferences("krupas_diag",0).edit().putString("ble",s).apply();}

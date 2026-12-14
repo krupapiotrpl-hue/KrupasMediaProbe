@@ -88,7 +88,7 @@ final class HfpCallMonitor {
 
     void start() {
         if (registered) return;
-        if (Build.VERSION.SDK_INT >= 31 &&
+        if (Build.VERSION.SDK_INT >= 31 && context.getApplicationInfo().targetSdkVersion >= 31 &&
                 context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
                         != PackageManager.PERMISSION_GRANTED) {
             log("HFP: brak BLUETOOTH_CONNECT");

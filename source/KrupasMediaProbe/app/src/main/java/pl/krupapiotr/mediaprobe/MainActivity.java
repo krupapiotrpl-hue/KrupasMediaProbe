@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
         buttonsScroll.addView(buttons);
         root.addView(buttonsScroll,new LinearLayout.LayoutParams(-1,-2));
         addButton(buttons,"Bluetooth",()->requestBle());
+        addButton(buttons,"BLE w tle",()->requestBleBackground());
         addButton(buttons,"Powiadomienia",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         addButton(buttons,"Dostępność",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         addButton(buttons,"Telefon",()->requestPhone());
@@ -72,12 +73,37 @@ public final class MainActivity extends Activity {
         else startBridge(null);
     }
     private void requestBle(){
-        if(Build.VERSION.SDK_INT>=31){
+        if(Build.VERSION.SDK_INT>=31 && getApplicationInfo().targetSdkVersion>=31){
             String[] p={Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT};
             if(checkSelfPermission(p[0])!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(p[1])!=PackageManager.PERMISSION_GRANTED)requestPermissions(p,8);
         }else if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},8);
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},8);
         }
+    }
+    private void requestBleBackground(){
+        if(Build.VERSION.SDK_INT<29 || getApplicationInfo().targetSdkVersion>=31){startBridge(null);return;}
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){requestBle();return;}
+        if(checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED){startBridge(null);return;}
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("BLE w tle – tryb zgodności API 30")
+            .setMessage("Starsze API Bluetooth wymaga uprawnienia lokalizacji do skanowania BLE w tle. Aplikacja nie pobiera współrzędnych. W ustawieniach uprawnień wybierz dokładną lokalizację i Zezwalaj zawsze, jeśli chcesz testować autostart.")
+            .setNegativeButton("Anuluj",null)
+            .setPositiveButton("Ustawienia",(dialog,which)->{
+                if(Build.VERSION.SDK_INT>=30){
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));
+                }else requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},10);
+            }).show();
+    }
+    private String platformSummary(){
+        boolean fine=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+        boolean bg=Build.VERSION.SDK_INT<29 || checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED;
+        String location="nieznany";
+        try {
+            android.location.LocationManager lm=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);
+            if(lm!=null && Build.VERSION.SDK_INT>=28)location=lm.isLocationEnabled()?"ON":"OFF";
+        }catch(Exception ignored){}
+        return "ANDROID: "+Build.VERSION.RELEASE+" / API "+Build.VERSION.SDK_INT+" / TARGET "+getApplicationInfo().targetSdkVersion+" / "+Build.MODEL+
+            "\nBLE LEGACY: dokładna lokalizacja="+fine+" / w tle="+bg+" / system lokalizacji="+location;
     }
     @Override public void onRequestPermissionsResult(int rc,String[] perms,int[] grants){super.onRequestPermissionsResult(rc,perms,grants);startBridge(null);}
     private long mediaOffMs(){
@@ -127,6 +153,7 @@ public final class MainActivity extends Activity {
         android.content.SharedPreferences r=getSharedPreferences("krupas_radio",0);
 
         status.setText("WERSJA: "+getAppVersion()+" / pl.krupapiotr.mediaprobe\n"+
+                platformSummary()+"\n"+
                 "BLE: "+d.getString("ble","BRAK")+"\n"+
                 "TELEMETRIA: "+telemetrySummary(d)+"\n"+
                 "MEDIA ASSIST: "+mediaRecoveryStatus()+"\n"+
