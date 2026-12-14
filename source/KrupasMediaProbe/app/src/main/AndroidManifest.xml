@@ -16,7 +16,9 @@
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-        <service android:name=".MediaBridgeService" android:exported="false" />
+        <service android:name=".MediaBridgeService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".RecoveryScheduler" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".BleWakeReceiver" android:exported="false" />
         <service android:name=".MediaProbeNotificationService" android:label="KRUPAS Media Pro - multimedia"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

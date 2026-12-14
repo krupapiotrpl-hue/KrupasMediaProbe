@@ -177,6 +177,8 @@ public final class MainActivity extends Activity {
                 "PODTRZYMANIE FM: "+d.getString("fm_hold","BRAK")+"\n"+
                 AccessHealth.summary(this)+"\n"+
                 "AUTOSTART: "+d.getString("autostart","BRAK")+"\n"+
+                "AUTOSTART AWARYJNY: "+d.getString("recovery_scheduler","BRAK")+"\n"+
+                "TRYB TELEMETRII: "+d.getString("telemetry_mode","BRAK")+"\n"+
                 "HISTORIA DOSTĘPU (czas UTC ms / uptime ms):\n"+
                 getSharedPreferences("krupas_access_health",0).getString("events", "brak")+"\n"+
                 "OSTATNI EKRAN FM: "+r.getString("nodes","brak")+"\n\n"+

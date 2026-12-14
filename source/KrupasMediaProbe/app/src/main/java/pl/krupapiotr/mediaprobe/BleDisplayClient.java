@@ -48,6 +48,9 @@ final class BleDisplayClient {
     private boolean running, scanning, ready, busy;
     private int writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
     private long startedConnect;
+    private long readStarted, lastTelemetryPoll;
+    private boolean cachedAttempt;
+    private String candidateAddress;
     private int negotiatedMtu=23;
     private boolean servicesRequested;
     private int failures, scanFailures;
@@ -75,7 +78,14 @@ final class BleDisplayClient {
         if(ready){
             try{
                 BluetoothManager mgr=(BluetoothManager)context.getSystemService(Context.BLUETOOTH_SERVICE);
-                if(mgr!=null && gatt!=null && mgr.getConnectionState(gatt.getDevice(),BluetoothProfile.GATT)==BluetoothProfile.STATE_CONNECTED)return;
+                if(mgr!=null && gatt!=null && mgr.getConnectionState(gatt.getDevice(),BluetoothProfile.GATT)==BluetoothProfile.STATE_CONNECTED){
+                    if(telemetry!=null){
+                        long now=SystemClock.elapsedRealtime();
+                        if(readingTelemetry && now-readStarted>6000L){fail("TELEMETRY STALE READ");return;}
+                        if(!readingTelemetry && now-lastTelemetryPoll>3000L){if(telemetryTask!=null)h.removeCallbacks(telemetryTask);pollTelemetry();}
+                    }
+                    return;
+                }
             }catch(Exception ignored){}
             fail("BLE WAKE - UTRATA GATT");
         }
@@ -109,12 +119,20 @@ final class BleDisplayClient {
         BluetoothAdapter adapter=mgr==null?null:mgr.getAdapter();
         if(adapter==null || !adapter.isEnabled()){log("BLUETOOTH WYŁĄCZONY"); retry(6000);return;}
         try{
+            // Try a previously verified peer first, but never loop on a stale/random MAC.
+            String address=context.getSharedPreferences("krupas_config",0).getString("verified_ble_peer", "");
+            cachedAttempt=BleRecoveryPolicy.useCached(failures, BluetoothAdapter.checkBluetoothAddress(address));
+            if(cachedAttempt){
+                log("BLE ZAPAMIĘTANY PEER");
+                connect(adapter.getRemoteDevice(address));
+                return;
+            }
             scanner=adapter.getBluetoothLeScanner();
             if(scanner==null){log("BRAK SKANERA BLE");retry(6000);return;}
             // First pass: filtered scan still works with the K706 screen asleep.
             // If ESP is not found, alternate with an unfiltered foreground scan:
             // some Android stacks omit its name/service UUID from the first packet.
-            boolean broad=(scanFailures & 1)!=0;
+            boolean broad=BleRecoveryPolicy.broadScan(failures, scanFailures, BluetoothAdapter.checkBluetoothAddress(address));
             scanning=true;log("SZUKAM ZAFIRA-DISPLAY / TELEMETRY / "+(broad?"PEŁNY":"FILTROWANY"));
             ScanSettings settings=new ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
@@ -168,12 +186,13 @@ final class BleDisplayClient {
     }
     private void connect(BluetoothDevice device){
         if(!running)return;
-        log("ŁĄCZĘ GATT");startedConnect=SystemClock.elapsedRealtime();servicesRequested=false;negotiatedMtu=23;
+        candidateAddress=device.getAddress();
+        log(cachedAttempt?"ŁĄCZĘ GATT / CACHE":"ŁĄCZĘ GATT / SCAN");startedConnect=SystemClock.elapsedRealtime();servicesRequested=false;negotiatedMtu=23;
         try{
             gatt=device.connectGatt(context,false,gattCallback,BluetoothDevice.TRANSPORT_LE);
             if(gatt==null){fail("GATT NULL");return;}
             timeoutTask=()->{if(!ready)fail("TIMEOUT GATT");};
-            h.postDelayed(timeoutTask,12000);
+            h.postDelayed(timeoutTask,cachedAttempt?9000:12000);
         }catch(Exception ex){fail("GATT: "+ex.getClass().getSimpleName());}
     }
     private final BluetoothGattCallback gattCallback=new BluetoothGattCallback(){
@@ -206,7 +225,9 @@ final class BleDisplayClient {
                     fail("TELEMETRY - BRAK CHAR READ");return;
                 }
                 if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
+                rememberPeer();
                 failures=0;scanFailures=0;ready=true;busy=false;write=null;queue.clear();
+                context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_mode","READ ONLY").apply();
                 log("BLE OK ZAFIRA-TELEMETRY / READ ONLY");
                 pollTelemetry();
                 return; // No display writes or ready callback in diagnostic mode.
@@ -222,7 +243,9 @@ final class BleDisplayClient {
                 writeType=BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
             else {fail("CHAR ESP NIE OBSŁUGUJE WRITE (PROP="+properties+")");return;}
             if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
+            rememberPeer();
             failures=0;scanFailures=0;ready=true;busy=false;
+            context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_mode","DISPLAY / BRAK USŁUGI TELEMETRII").apply();
             queue.clear(); // Never replay previous BLE session on reconnection.
             log("BLE OK ZAFIRA-DISPLAY / WRITE="+(writeType==1?"NO_RESPONSE":"DEFAULT"));
             notifyReady.run();
@@ -245,10 +268,14 @@ final class BleDisplayClient {
             else fail("BLE WRITE STATUS "+status);
         });}
     };
+    private void rememberPeer(){
+        if(BluetoothAdapter.checkBluetoothAddress(candidateAddress))context.getSharedPreferences("krupas_config",0).edit().putString("verified_ble_peer",candidateAddress).apply();
+    }
     private void pollTelemetry(){
         if(!running||!ready||gatt==null||telemetry==null||readingTelemetry)return;
         try{
             readingTelemetry=true;
+            readStarted=lastTelemetryPoll=SystemClock.elapsedRealtime();
             if(!gatt.readCharacteristic(telemetry)){fail("TELEMETRY READ FALSE");return;}
             final BluetoothGatt current=gatt;
             telemetryTimeout=()->{if(gatt==current&&readingTelemetry)fail("TELEMETRY READ TIMEOUT");};
@@ -359,7 +386,7 @@ final class BleDisplayClient {
             lastHealthCheck=now;
             resume();
         }
-        if(ready&&busy && SystemClock.elapsedRealtime()-startedConnect>15000) {
+        if(ready&&busy) {
             // Guard only an actual stuck write: timestamps updated on enqueue below.
             if(lastWrite>0 && SystemClock.elapsedRealtime()-lastWrite>7000)fail("TIMEOUT BLE WRITE");
         }
@@ -368,6 +395,7 @@ final class BleDisplayClient {
     private void fail(String reason){
         cancelTasks();log(reason);stopScan();cleanup();
         if(reason.startsWith("SKANOWANIE") || reason.startsWith("SCAN ERROR"))scanFailures++;
+        AccessHealth.event(context,"BLE_RETRY "+reason);
         failures++;
         // Reconnect promptly when the ESP comes up after the Android head unit.
         // Bound retries to avoid continuous GATT/scanner churn.
@@ -389,7 +417,7 @@ final class BleDisplayClient {
         telemetryTask=null;telemetryTimeout=null;offSince=-1L;previousTelemetryAt=-1L;
         context.getSharedPreferences("krupas_diag",0).edit()
             .remove("media_off_since").remove("telemetry_at").remove("telemetry_media").remove("telemetry_temp")
-            .remove("telemetry_quality").remove("telemetry_raw").apply();
+            .remove("telemetry_quality").remove("telemetry_raw").putString("telemetry_mode","ROZŁĄCZONO / OCZEKIWANIE").apply();
         queue.clear(); // Discard obsolete titles and CLEAR commands on disconnect.
         BluetoothGatt old=gatt;gatt=null;
         safeClose(old);

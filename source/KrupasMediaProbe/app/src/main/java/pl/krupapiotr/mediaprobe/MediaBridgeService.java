@@ -91,6 +91,7 @@ public final class MediaBridgeService extends Service {
         foreground();
         running=true;
         active=this;
+        RecoveryScheduler.ensure(this);
         ble=new BleDisplayClient(this,()->{
             oldMedia="";oldMediaSource="";oldFreq="";oldStation="";oldDab="";sentMedia=sentRadio=sentStation=sentDab=0;
             sourceAnnouncement.reset();
@@ -122,6 +123,10 @@ public final class MediaBridgeService extends Service {
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(ble!=null)ble.resume();
+        RecoveryScheduler.ensure(this);
+        String trigger=intent==null?"SYSTEM_STICKY":intent.getStringExtra("bridge_trigger");
+        if(trigger==null)trigger="MANUAL_OR_ACTIVITY";
+        BootReceiver.record(this,"BRIDGE_RUNNING "+trigger);
         if(intent!=null && ACTION_TEST_FM.equals(intent.getAction())){
             ble.send("FM:107.0"); ble.send("RDS:TEST FM");
         }
@@ -186,6 +191,7 @@ public final class MediaBridgeService extends Service {
     private void refresh(){
         if (ble == null) return;
         ble.watchdog();
+        RecoveryScheduler.ensure(this);
         AccessHealth.summary(this);
         AccessHealth.recoverNotificationListener(this);
         if(qfProbe!=null)qfProbe.sample();
