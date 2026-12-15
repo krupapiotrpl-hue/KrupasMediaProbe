@@ -259,6 +259,24 @@ public final class RadioAccessibilityService extends AccessibilityService {
         rds = SourceRouter.cleanRds(rds);
         if (SourceRouter.sameRadioLabel(rds, resolvedStation)) rds = "";
 
+        // KMP 1.3.40: passive FM diagnostic only. These are UI observations,
+        // not proof that the tuner/MCU exports the underlying RDS flags.
+        // Never infer STEREO, TP, TA or PTY from station name or RDS text.
+        StringBuilder fmIndicators = new StringBuilder();
+        for (String item : strings) {
+            String normalized = item.trim().toUpperCase(java.util.Locale.ROOT);
+            if (normalized.matches("(?i)^(STEREO|MONO|ST|TP|TA|PTY|PTY[ :]+[A-Z0-9 _-]{1,30})$")) {
+                if (fmIndicators.length() > 0) fmIndicators.append(" | ");
+                fmIndicators.append(item.trim());
+            }
+        }
+        getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
+                .putString("pkg", pkg)
+                .putString("ui_indicators", fmIndicators.toString())
+                .putString("ui_nodes", strings.toString())
+                .putLong("seen", now)
+                .apply();
+
         android.content.SharedPreferences.Editor e = pref.edit()
                 .putString("pkg", pkg)
                 .putString("nodes", strings.toString())
