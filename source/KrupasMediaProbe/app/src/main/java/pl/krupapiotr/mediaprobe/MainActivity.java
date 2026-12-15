@@ -151,6 +151,7 @@ public final class MainActivity extends Activity {
         if(status==null)return;
         android.content.SharedPreferences d=getSharedPreferences("krupas_diag",0);
         android.content.SharedPreferences r=getSharedPreferences("krupas_radio",0);
+        android.content.SharedPreferences fm=getSharedPreferences("krupas_fm_diagnostics",0);
 
         status.setText("WERSJA: "+getAppVersion()+" / pl.krupapiotr.mediaprobe\n"+
                 platformSummary()+"\n"+
@@ -181,6 +182,9 @@ public final class MainActivity extends Activity {
                 "TRYB TELEMETRII: "+d.getString("telemetry_mode","BRAK")+"\n"+
                 "HISTORIA DOSTĘPU (czas UTC ms / uptime ms):\n"+
                 getSharedPreferences("krupas_access_health",0).getString("events", "brak")+"\n"+
+                "FM STEREO/MONO / PTY / TP / TA (z UI): "+fm.getString("ui_indicators","BRAK ODCZYTU")+"\n"+
+                "FM OSTATNI ODCZYT: "+(fm.getLong("seen",0L)==0L?"BRAK":new java.util.Date(fm.getLong("seen",0L)).toString())+"\n"+
+                "FM SUROWE ELEMENTY: "+fm.getString("ui_nodes","BRAK ODCZYTU")+"\n"+
                 "OSTATNI EKRAN FM: "+r.getString("nodes","brak")+"\n\n"+
                 "OSTATNIE MP3 Z POWIADOMIENIA: "+getSharedPreferences("krupas_mp3_notification",0).getString("title","brak")+"\n"+
                 "MP3 Z WIDOKU: "+getSharedPreferences("krupas_mp3_ui",0).getString("title","brak")+"\n\n"+
