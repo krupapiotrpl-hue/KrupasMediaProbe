@@ -11,6 +11,11 @@ public class NavStVisibilityTest {
         assertEquals("MONO",p.observe(1800,P,"99.0",true,L,true,false,""));
         assertEquals("STEREO",p.observe(2000,P,"99.0",true,L,true,true,""));
     }
+    @Test public void positiveVisibleEvidenceOnBoundedScan() {
+        NavStVisibility p=new NavStVisibility();
+        assertEquals("STEREO",p.observe(100,P,"99.0",false,L,true,true,""));
+        assertEquals("",p.observe(2000,P,"99.0",false,L,true,false,""));
+    }
     @Test public void noFalseMonoOnIncompleteScreenOrRetune() {
         NavStVisibility p=new NavStVisibility();
         p.observe(100,P,"99.0",true,L,true,true,"");
