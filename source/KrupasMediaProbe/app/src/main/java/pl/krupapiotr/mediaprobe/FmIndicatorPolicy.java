@@ -28,8 +28,10 @@ final class FmIndicatorPolicy {
     }
     static String currentNavAudio(long now,long seen,boolean visible,
             String pkg,String freq,String statusPkg,String statusFreq,String mode) {
-        if (!visible || !SourceRouter.isNavRadioPackage(pkg) || seen<=0 ||
-                now<seen || now-seen>5000 || freq.isEmpty() ||
+        // A confirmed observation can be held briefly while the same live FM station is in background.
+        long maxAge=visible?5000L:120000L;
+        if (!SourceRouter.isNavRadioPackage(pkg) || seen<=0 ||
+                now<seen || now-seen>maxAge || freq.isEmpty() ||
                 !pkg.equals(statusPkg) || !freq.equals(statusFreq)) return "";
         return "STEREO".equals(mode)||"MONO".equals(mode) ? mode : "";
     }
