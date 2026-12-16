@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.HorizontalScrollView;
@@ -49,6 +50,7 @@ public final class MainActivity extends Activity {
                 .setItems(marks,(dialog,which)->{FmTrace.mark(this,marks[which]);refresh();}).show();
         });
         addButton(buttons,"FM: STOP LOG",()->{startBridge(MediaBridgeService.ACTION_FM_TRACE_STOP);});
+        addButton(buttons,"TEKST",()->editBrandText());
         addButton(buttons,"Kopiuj",()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null && status!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KRUPAS diagnostyka",status.getText()));
@@ -60,6 +62,30 @@ public final class MainActivity extends Activity {
         setContentView(root);
         requestBle();startBridge(null);
         h.post(tick);
+    }
+    private void editBrandText(){
+        final android.content.SharedPreferences prefs=getSharedPreferences("krupas_brand",MODE_PRIVATE);
+        final EditText field=new EditText(this);
+        field.setSingleLine(true);
+        field.setText(prefs.getString("text","TELE TECHNIKA"));
+        field.setSelectAllOnFocus(true);
+        final LinearLayout holder=new LinearLayout(this);
+        holder.setPadding(24,8,24,8);
+        holder.addView(field,new LinearLayout.LayoutParams(-1,-2));
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Napis firmowy — linia 3")
+            .setMessage("Wpisz własny tekst. Polskie znaki pozostają bez automatycznej zamiany.")
+            .setView(holder)
+            .setNegativeButton("Anuluj",null)
+            .setNeutralButton("Domyślny",(dialog,which)->{
+                prefs.edit().putString("text","TELE TECHNIKA").apply();
+            })
+            .setPositiveButton("Zapisz",(dialog,which)->{
+                String value=field.getText().toString().trim();
+                if(value.isEmpty()) value="TELE TECHNIKA";
+                prefs.edit().putString("text",value).apply();
+                android.widget.Toast.makeText(this,"Zapisano napis firmowy",android.widget.Toast.LENGTH_SHORT).show();
+            }).show();
     }
     private String getAppVersion(){
         try {
