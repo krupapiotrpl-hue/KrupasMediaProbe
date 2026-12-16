@@ -169,7 +169,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         int visited = 0;
         while (!queue.isEmpty() && visited++ < 250) {
             AccessibilityNodeInfo node = queue.removeFirst();
-            if (radio && node.isVisibleToUser()) {
+            if (radio && root != null && root.isVisibleToUser() && node.isVisibleToUser()) {
                 String a = NavStVisibility.label(node.getText());
                 String b = NavStVisibility.label(node.getContentDescription());
                 if (a.equals("ST") || b.equals("ST")) navStVisible = true;
