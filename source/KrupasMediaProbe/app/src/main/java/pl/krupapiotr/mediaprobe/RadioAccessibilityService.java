@@ -221,6 +221,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         boolean tuned = !freq.isEmpty() && !freq.equals(previousFreq);
         boolean packageChanged = !pkg.equals(pref.getString("pkg", ""));
         boolean newStation = tuned || packageChanged;
+        boolean oem = !SourceRouter.isNavRadioPackage(pkg);
 
         // The station name and the changing RDS line are separate fields.
         // The visible radio view is preferred over event-only labels: events
@@ -253,7 +254,18 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 }
             }
         }
-        String resolvedStation = !station.isEmpty() ? station : (newStation ? "" : previousStation);
+        String blocked = pref.getString("oem_blocked_station", "");
+        if (oem) {
+            // Do not take station identity from event text or a secondary preset.
+            // Wait for the current visible radio's label after tuning.
+            blocked = packageChanged ? "" : tuned && !previousStation.isEmpty() ? previousStation : blocked;
+            String first = labels.isEmpty() || root == null ? "" : labels.get(0);
+            station = OemFmPolicy.station(first, previousStation, blocked, newStation);
+            if (!station.isEmpty() && !first.isEmpty() && !SourceRouter.sameRadioLabel(first, blocked))
+                blocked = "";
+            rds = ""; // OEM station name has priority; NavRadio rotation stays unchanged.
+        }
+        String resolvedStation = !station.isEmpty() ? station : (newStation || oem ? "" : previousStation);
         boolean stationChanged = !previousStation.isEmpty() && !resolvedStation.isEmpty()
                 && !SourceRouter.sameRadioLabel(previousStation, resolvedStation);
         rds = SourceRouter.cleanRds(rds);
@@ -281,12 +293,13 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 .putString("pkg", pkg)
                 .putString("nodes", strings.toString())
                 .putBoolean("visible", true)
-                .putString("station", resolvedStation);
-        if (newStation || stationChanged) {
+                .putString("station", resolvedStation)
+                .putString("oem_blocked_station", oem ? blocked : "");
+        if (newStation || stationChanged || oem) {
             // Require a fresh unambiguous observation after changing station.
             e.remove("rds").remove("rds_seen");
         }
-        if (!rds.isEmpty() && root != null && (!freq.isEmpty() || (!newStation && !previousFreq.isEmpty()))) {
+        if (!oem && !rds.isEmpty() && root != null && (!freq.isEmpty() || (!newStation && !previousFreq.isEmpty()))) {
             e.putString("rds", rds).putLong("rds_seen", now);
         }
         // Empty samples do not erase text or extend its freshness.
