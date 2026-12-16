@@ -63,11 +63,11 @@ final class FmMcuProbe {
                     case "onMcuInfoChanged":
                         if(listening && args!=null && args.length>0 && args[0] instanceof byte[]){
                             byte[] data=(byte[])args[0];
-                            if(data.length>0 && FmTrace.tunerStatus(data[0]&255,data.length)){
+                            if(data.length>0 && (FmTrace.tunerStatus(data[0]&255,data.length) || (FmTrace.active(c) && FmTrace.extraCandidate(data[0]&255,data.length)))){
                                 byte[] copy=Arrays.copyOf(data,data.length);
                                 h.post(()->{
                                     if(listening){
-                                        state.accept(copy);
+                                        if(FmTrace.tunerStatus(copy[0]&255,copy.length))state.accept(copy);
                                         FmTrace.recordMcu(c,copy);
                                     }
                                 });

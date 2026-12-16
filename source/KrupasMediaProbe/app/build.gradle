@@ -10,8 +10,8 @@ android {
         applicationId 'pl.krupapiotr.mediaprobe'
         minSdk 23
         targetSdk 30
-        versionCode 1345
-        versionName '1.3.45-LOC-PTY'
+        versionCode 1346
+        versionName '1.3.46-ST-TRACE'
     }
 
     buildTypes {
