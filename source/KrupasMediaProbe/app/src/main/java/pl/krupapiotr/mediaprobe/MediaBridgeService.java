@@ -77,6 +77,7 @@ public final class MediaBridgeService extends Service {
     private String oldMedia="",oldMediaSource="",oldFreq="",oldStation="",oldDab="";
     private long sentMedia, sentRadio, sentStation, sentDab;
     private String oldRadioPackage = "";
+    private String oldFmStatus = "";
     private boolean radioSessionStopped;
     // Only affects FM text; all other source routing remains unchanged.
     private final StationRdsRotator stationRdsRotator = new StationRdsRotator();
@@ -461,10 +462,12 @@ public final class MediaBridgeService extends Service {
         if (sourceCommands.contains("CLEAR:ALL")) {
             oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
             sentMedia=sentRadio=sentStation=sentDab=0;
+            oldFmStatus="";
         }
         if (preferDab) {
-            if (!oldFreq.isEmpty() || !oldStation.isEmpty()) {
+            if (!oldFreq.isEmpty() || !oldStation.isEmpty() || !oldFmStatus.isEmpty()) {
                 ble.send("CLEAR:FM");
+                oldFmStatus = "";
                 ble.send("CLEAR:RDS");
                 oldFreq=oldStation=""; sentRadio=sentStation=0;
             }
@@ -481,18 +484,20 @@ public final class MediaBridgeService extends Service {
                 sentMedia = 0;
             }
 
-            final boolean frequencyChanged = !freq.equals(oldFreq) || (oemFm && !radioPackage.equals(oldRadioPackage));
+            final boolean frequencyChanged = !freq.equals(oldFreq) || !radioPackage.equals(oldRadioPackage);
             oldRadioPackage = radioPackage;
             final boolean stationChanged = !radioText.equals(oldStation);
 
+            if (frequencyChanged || sentRadio == 0) {
+                // Clear FM suffix before invalidating RDS, so a flag cannot
+                // become the first-line fallback during a retune.
+                ble.send("CLEAR:FM");
+                oldFmStatus = "";
+            }
             if (frequencyChanged && (!oldFreq.isEmpty() || (oemFm && !oldStation.isEmpty()))) {
-                // Invalidate previous station only on actual retuning.
                 ble.send("CLEAR:RDS");
                 oldStation = "";
             }
-            // Opel already renders FM frequency in its original center line.
-            // Always clear the app-side FM fallback; never duplicate frequency above it.
-            if (frequencyChanged || sentRadio == 0) ble.send("CLEAR:FM");
             oldFreq = freq;
             sentRadio = now;
 
@@ -508,10 +513,25 @@ public final class MediaBridgeService extends Service {
                     sentStation = now;
                 }
             }
+            // ESP 1.9x41 appends the FM: value to RADIO FM in the third line.
+            // Never send a suffix without a station already sent: the same
+            // value is also the firmware's first-line fallback when RDS is empty.
+            SharedPreferences flags = getSharedPreferences("krupas_fm_diagnostics", 0);
+            String status = FmIndicatorPolicy.current(now, flags.getLong("status_seen", 0),
+                    radioPackage, freq, flags.getString("status_pkg", ""),
+                    flags.getString("status_freq", ""), flags.getString("status_text", ""));
+            if (radioText.isEmpty() || oldStation.isEmpty() ||
+                    (media.radio && !media.pkg.equals(radioPackage))) status = "";
+            if (!status.equals(oldFmStatus)) {
+                ble.send(status.isEmpty() ? "CLEAR:FM" : "FM:" + status);
+                oldFmStatus = status;
+            }
+            diag("fm_line3", status.isEmpty() ? "RADIO FM" : "RADIO FM " + status);
         }
         else if (!media.title.isEmpty()) {
-            if (!oldFreq.isEmpty() || !oldStation.isEmpty()) {
+            if (!oldFreq.isEmpty() || !oldStation.isEmpty() || !oldFmStatus.isEmpty()) {
                 ble.send("CLEAR:FM");
+                oldFmStatus = "";
                 ble.send("CLEAR:RDS");
                 oldFreq = "";
                 oldStation = "";
@@ -534,8 +554,9 @@ public final class MediaBridgeService extends Service {
                 oldMediaSource = "";
                 sentMedia = 0;
             }
-            if (!oldFreq.isEmpty() || !oldStation.isEmpty()) {
+            if (!oldFreq.isEmpty() || !oldStation.isEmpty() || !oldFmStatus.isEmpty()) {
                 ble.send("CLEAR:FM");
+                oldFmStatus = "";
                 ble.send("CLEAR:RDS");
                 oldFreq = oldStation = "";
                 sentRadio = sentStation = 0;

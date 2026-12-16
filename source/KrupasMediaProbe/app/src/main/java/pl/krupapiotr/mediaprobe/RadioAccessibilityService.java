@@ -150,6 +150,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         List<String> strings = new ArrayList<>();
         List<String> screenLabels = new ArrayList<>();
         List<String> eventLabels = new ArrayList<>();
+        FmIndicatorPolicy fmStatus = new FmIndicatorPolicy();
         if (event != null) {
             if (event.getText() != null)
                 for (CharSequence text : event.getText())
@@ -162,6 +163,10 @@ public final class RadioAccessibilityService extends AccessibilityService {
         int visited = 0;
         while (!queue.isEmpty() && visited++ < 250) {
             AccessibilityNodeInfo node = queue.removeFirst();
+            if (radio && node.isVisibleToUser()) {
+                fmStatus.observe(node.getText(), node.isCheckable(), node.isChecked(), node.isSelected());
+                fmStatus.observe(node.getContentDescription(), node.isCheckable(), node.isChecked(), node.isSelected());
+            }
             if (node.getText() != null) { addUnique(strings, node.getText().toString()); addRadioLabel(screenLabels, radio, node.getText().toString()); }
             if (node.getContentDescription() != null) { addUnique(strings, node.getContentDescription().toString()); addRadioLabel(screenLabels, radio, node.getContentDescription().toString()); }
             for (int i = 0; i < node.getChildCount(); i++) {
@@ -277,7 +282,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         StringBuilder fmIndicators = new StringBuilder();
         for (String item : strings) {
             String normalized = item.trim().toUpperCase(java.util.Locale.ROOT);
-            if (normalized.matches("(?i)^(STEREO|MONO|ST|TP|TA|PTY|PTY[ :]+[A-Z0-9 _-]{1,30})$")) {
+            if (normalized.matches("(?i)^(STEREO|MONO|ST|TP|TA|AF|LOC|PTY|PTY[ :]+[A-Z0-9 _-]{1,30})$")) {
                 if (fmIndicators.length() > 0) fmIndicators.append(" | ");
                 fmIndicators.append(item.trim());
             }
@@ -288,6 +293,16 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 .putString("ui_nodes", strings.toString())
                 .putLong("seen", now)
                 .apply();
+        // Source-line status is separate from raw diagnostics. Only a current
+        // visible radio tree with a frequency can update the status lease.
+        if (root != null && !freq.isEmpty()) {
+            getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
+                    .putString("status_pkg", pkg).putString("status_freq", freq)
+                    .putString("status_text", fmStatus.text()).putLong("status_seen", now).apply();
+        } else if (newStation) {
+            getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
+                    .remove("status_pkg").remove("status_freq").remove("status_text").remove("status_seen").apply();
+        }
 
         android.content.SharedPreferences.Editor e = pref.edit()
                 .putString("pkg", pkg)
