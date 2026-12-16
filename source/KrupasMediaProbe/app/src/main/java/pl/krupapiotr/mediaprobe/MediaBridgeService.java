@@ -81,6 +81,7 @@ public final class MediaBridgeService extends Service {
     private long sentMedia, sentRadio, sentStation, sentDab;
     private String oldRadioPackage = "";
     private String oldBrandText = "";
+    private long sentBrand;
     private String oldFmStatus = "";
     private boolean radioSessionStopped;
     // Only affects FM text; all other source routing remains unchanged.
@@ -103,6 +104,8 @@ public final class MediaBridgeService extends Service {
             sourceAnnouncement.reset();
             phoneDisplayed=false;lastPhoneSent=0;lastPhoneText="";
             gptDisplayed=false;lastGptSent=0;
+            oldBrandText="";sentBrand=0;
+            oldFmStatus="";
             phoneClearPending=true;
             diag("connect",""+System.currentTimeMillis());
             h.removeCallbacks(loop);
@@ -339,14 +342,28 @@ public final class MediaBridgeService extends Service {
         boolean gptNotification = notificationCall.active && "com.openai.chatgpt".equals(notificationCall.pkg);
         boolean callConfirmed = localCall || uiCall ||
                 (!gptVoice && (hfpActive || audioCandidate || (notificationCall.active && !gptNotification)));
-        diag("gpt_voice",gptVoice?"AKTYWNE / @|":"NIEAKTYWNE");
-        if(gptVoice){
-            if(ble.ready() && (!gptDisplayed || now-lastGptSent>=5000L)){
-                ble.send("GPT:ON");
-                gptDisplayed=true;lastGptSent=now;
-                phoneDisplayed=false;phoneClearPending=false;
+        diag("gpt_voice",gptVoice?"AKTYWNE / NAPIS FIRMOWY":"NIEAKTYWNE");
+        if (ble.ready()) {
+            String brandText = getSharedPreferences("krupas_brand",MODE_PRIVATE).getString("text","TELE TECHNIKA").trim();
+            if (brandText.isEmpty()) brandText="TELE TECHNIKA";
+            if (!brandText.equals(oldBrandText) || now-sentBrand>=10000L) {
+                ble.send("BRAND:"+brandText);
+                oldBrandText=brandText;sentBrand=now;
+                diag("brand_text","TX BRAND: "+brandText+" / wymaga obslugi BRAND w ESP");
             }
-            diag("route","GPT VOICE / @|");
+        }
+        if(gptVoice){
+            if(ble.ready()){
+                if(!gptDisplayed) {
+                    ble.send("GPT:OFF");
+                    if(phoneDisplayed || phoneClearPending) ble.send("PHONE:OFF");
+                    sourceAnnouncement.reset();
+                    gptDisplayed=true;lastGptSent=now;
+                    phoneDisplayed=false;phoneClearPending=false;
+                }
+                for (String command : sourceAnnouncement.commands("OFF", SystemClock.elapsedRealtime())) ble.send(command);
+            }
+            diag("route","GPT VOICE / NAPIS FIRMOWY");
             callTracker.update(now,false,0);
             callIdentity.clear();
             return;
@@ -473,12 +490,6 @@ public final class MediaBridgeService extends Service {
         java.util.List<String> sourceCommands = sourceAnnouncement.commands(
                 outgoingSource, SystemClock.elapsedRealtime());
         for (String command : sourceCommands) ble.send(command);
-        String brandText = getSharedPreferences("krupas_brand",MODE_PRIVATE).getString("text","TELE TECHNIKA").trim();
-        if (brandText.isEmpty()) brandText="TELE TECHNIKA";
-        if (!brandText.equals(oldBrandText)) {
-            oldBrandText=brandText;
-            diag("brand_text","ZAPISANY: "+brandText+" / oczekuje na obsluge w ESP");
-        }
         // CLEAR:ALL invalidates ESP caches, so resend all active metadata too.
         if (sourceCommands.contains("CLEAR:ALL")) {
             oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
@@ -542,7 +553,8 @@ public final class MediaBridgeService extends Service {
             SharedPreferences fmUi=getSharedPreferences("krupas_fm_diagnostics",0);
             String navAudio=FmIndicatorPolicy.currentNavAudio(now,fmUi.getLong("status_seen",0),radioVisible,
                 radioPackage,freq,fmUi.getString("status_pkg",""),fmUi.getString("status_freq",""),fmUi.getString("status_audio",""));
-            diag("fm_nav_audio",SourceRouter.isNavRadioPackage(radioPackage) ? (navAudio.isEmpty()?"NIEROZSTRZYGNIETE":navAudio) : "NIE NAVRADIO");
+            if(fmUi.getLong("status_seen",0)<=fmInactiveAt) navAudio="";
+            diag("fm_nav_audio",SourceRouter.isNavRadioPackage(radioPackage) ? (navAudio.isEmpty()?"NIEROZSTRZYGNIETE":navAudio+(radioVisible?"":" / OSTATNI ODCZYT")) : "NIE NAVRADIO");
             status=FmIndicatorPolicy.appendAudio(status,navAudio,ble.fmPayloadBudget());
             if (radioText.isEmpty() || oldStation.isEmpty() ||
                     (media.radio && !media.pkg.equals(radioPackage))) status = "";
