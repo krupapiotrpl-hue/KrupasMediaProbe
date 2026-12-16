@@ -76,6 +76,7 @@ public final class MediaBridgeService extends Service {
     private boolean registered;
     private String oldMedia="",oldMediaSource="",oldFreq="",oldStation="",oldDab="";
     private long sentMedia, sentRadio, sentStation, sentDab;
+    private String oldRadioPackage = "";
     private boolean radioSessionStopped;
     // Only affects FM text; all other source routing remains unchanged.
     private final StationRdsRotator stationRdsRotator = new StationRdsRotator();
@@ -197,6 +198,8 @@ public final class MediaBridgeService extends Service {
         if(qfProbe!=null)qfProbe.sample();
         final long now = System.currentTimeMillis();
         final SharedPreferences radio = getSharedPreferences("krupas_radio", 0);
+        final String radioPackage = radio.getString("pkg", "");
+        final boolean oemFm = SourceRouter.isRadioPackage(radioPackage) && !SourceRouter.isNavRadioPackage(radioPackage);
         final String freq = SourceRouter.clean(radio.getString("freq", ""));
         String station = SourceRouter.cleanRds(radio.getString("station", ""));
         final String screenRds = SourceRouter.cleanRds(radio.getString("rds", ""));
@@ -234,8 +237,12 @@ public final class MediaBridgeService extends Service {
             radioLive = true;
             // Prefer actual radio session/notification data. Do not reuse UI
             // metadata indefinitely or associate another radio's screen with it.
-            station = media.pkg.equals(radio.getString("pkg", "")) && !station.isEmpty()
-                    ? station : SourceRouter.cleanRds(media.title);
+            if (!oemFm) {
+                station = media.pkg.equals(radioPackage) && !station.isEmpty()
+                        ? station : SourceRouter.cleanRds(media.title);
+            } else if (!media.pkg.equals(radioPackage) && !radioVisible) {
+                station = ""; // Never attach another app's cached metadata to OEM FM.
+            }
         }
 
         // Keep recently confirmed FM through missing UI samples, but yield to a
@@ -272,7 +279,10 @@ public final class MediaBridgeService extends Service {
         // RDS for ten seconds, then the label for ten seconds.
         // Keep the existing BLE RDS: protocol and the unchanged FM frequency line.
         String radioText;
-        if (preferRadio) {
+        if (preferRadio && oemFm) {
+            stationRdsRotator.reset();
+            radioText = station;
+        } else if (preferRadio) {
             if (rdsSeen <= fmInactiveAt || now < rdsSeen || now - rdsSeen > FmHoldPolicy.GRACE_MS)
                 stationRdsRotator.expireRds();
             radioText = stationRdsRotator.select(now, radio.getString("pkg", "") + "|" + freq, station,
@@ -471,10 +481,11 @@ public final class MediaBridgeService extends Service {
                 sentMedia = 0;
             }
 
-            final boolean frequencyChanged = !freq.equals(oldFreq);
+            final boolean frequencyChanged = !freq.equals(oldFreq) || (oemFm && !radioPackage.equals(oldRadioPackage));
+            oldRadioPackage = radioPackage;
             final boolean stationChanged = !radioText.equals(oldStation);
 
-            if (frequencyChanged && !oldFreq.isEmpty()) {
+            if (frequencyChanged && (!oldFreq.isEmpty() || (oemFm && !oldStation.isEmpty()))) {
                 // Invalidate previous station only on actual retuning.
                 ble.send("CLEAR:RDS");
                 oldStation = "";
@@ -489,7 +500,7 @@ public final class MediaBridgeService extends Service {
                 ble.send("RDS:" + radioText);
                 oldStation = radioText;
                 sentStation = now;
-            } else if (radioText.isEmpty() && !oldStation.isEmpty() && !frequencyChanged) {
+            } else if (!oemFm && radioText.isEmpty() && !oldStation.isEmpty() && !frequencyChanged) {
                 // An empty observation is not a station stop. Keep the last
                 // valid text until a retune, source switch or positive stop.
                 if (now - sentStation >= 10000) {
