@@ -18,7 +18,10 @@ public class FmIndicatorPolicyTest {
         assertEquals("STEREO",FmIndicatorPolicy.currentNavAudio(2000,1000,true,pkg,"102.2",pkg,"102.2","STEREO"));
         assertEquals("",FmIndicatorPolicy.currentNavAudio(2000,1000,true,pkg,"101.1",pkg,"102.2","STEREO"));
         assertEquals("",FmIndicatorPolicy.currentNavAudio(7000,1000,true,pkg,"102.2",pkg,"102.2","STEREO"));
-        assertEquals("",FmIndicatorPolicy.currentNavAudio(2000,1000,false,pkg,"102.2",pkg,"102.2","STEREO"));
+        assertEquals("STEREO",FmIndicatorPolicy.currentNavAudio(2000,1000,false,pkg,"102.2",pkg,"102.2","STEREO"));
+        assertEquals("STEREO",FmIndicatorPolicy.currentNavAudio(70000,1000,false,pkg,"102.2",pkg,"102.2","STEREO"));
+        assertEquals("",FmIndicatorPolicy.currentNavAudio(122000,1000,false,pkg,"102.2",pkg,"102.2","STEREO"));
+        assertEquals("",FmIndicatorPolicy.currentNavAudio(2000,1000,false,pkg,"101.1",pkg,"102.2","STEREO"));
         assertEquals("",FmIndicatorPolicy.currentNavAudio(2000,1000,true,"com.oem.radio","102.2","com.oem.radio","102.2","STEREO"));
         assertEquals("DX POP STEREO",FmIndicatorPolicy.appendAudio("DX POP","STEREO",17));
         assertEquals("DX POP MONO",FmIndicatorPolicy.appendAudio("DX POP","MONO",17));
