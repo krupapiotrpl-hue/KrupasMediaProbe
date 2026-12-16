@@ -112,6 +112,12 @@ final class SourceRouter {
         return clean(androidFreeJoin(parts));
     }
 
+    static boolean isNavRadioPackage(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        return p.contains("navradio") || p.contains("navimod");
+    }
+
     static boolean isRadioPackage(String pkg) {
         if (pkg == null) return false;
         String p = pkg.toLowerCase(Locale.ROOT);
