@@ -20,6 +20,7 @@ import java.util.List;
 public final class RadioAccessibilityService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastScan;
+    private final NavStVisibility navSt = new NavStVisibility();
     private boolean connected;
     private static volatile boolean serviceConnected;
     private static volatile long lastSample;
@@ -118,6 +119,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         boolean mp3 = SourceRouter.isAudioPackage(pkg) && !radio && !dab;
 
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (!SourceRouter.isNavRadioPackage(pkg)) navSt.reset();
             getSharedPreferences("krupas_radio", MODE_PRIVATE).edit()
                     .putBoolean("visible", radio).apply();
             getSharedPreferences("krupas_mp3_ui", MODE_PRIVATE).edit()
@@ -153,6 +155,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
         FmIndicatorPolicy fmStatus = new FmIndicatorPolicy();
         java.util.TreeSet<String> fmNodes = new java.util.TreeSet<>();
         boolean traceFm = radio && FmTrace.active(this);
+        boolean navStVisible = false;
+        java.util.TreeSet<String> navControls = new java.util.TreeSet<>();
         if (event != null) {
             if (event.getText() != null)
                 for (CharSequence text : event.getText())
@@ -166,6 +170,11 @@ public final class RadioAccessibilityService extends AccessibilityService {
         while (!queue.isEmpty() && visited++ < 250) {
             AccessibilityNodeInfo node = queue.removeFirst();
             if (radio && node.isVisibleToUser()) {
+                String a = NavStVisibility.label(node.getText());
+                String b = NavStVisibility.label(node.getContentDescription());
+                if (a.equals("ST") || b.equals("ST")) navStVisible = true;
+                if (NavStVisibility.anchor(a)) navControls.add(a);
+                if (NavStVisibility.anchor(b)) navControls.add(b);
                 fmStatus.observe(node.getText(), node.isCheckable(), node.isChecked(), node.isSelected());
                 fmStatus.observe(node.getContentDescription(), node.isCheckable(), node.isChecked(), node.isSelected());
                 if (traceFm) {
@@ -305,10 +314,18 @@ public final class RadioAccessibilityService extends AccessibilityService {
         // Source-line status is separate from raw diagnostics. Only a current
         // visible radio tree with a frequency can update the status lease.
         if (root != null && !freq.isEmpty()) {
+            String audio = "";
+            if (SourceRouter.isNavRadioPackage(pkg)) {
+                audio = navSt.observe(android.os.SystemClock.elapsedRealtime(), pkg, freq,
+                        root.isVisibleToUser() && queue.isEmpty(), navControls.toString(),
+                        !navControls.isEmpty(), navStVisible, fmStatus.confirmedAudioMode());
+                if (traceFm) FmTrace.recordQf(this, "NAV_UI " + pkg + " " + freq + " ST_VISIBLE=" + navStVisible
+                        + " anchors=" + navControls + " audio=" + audio);
+            }
             getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
                     .putString("status_pkg", pkg).putString("status_freq", freq)
                     .putString("status_text", fmStatus.text())
-                    .putString("status_audio", SourceRouter.isNavRadioPackage(pkg) ? fmStatus.confirmedAudioMode() : "")
+                    .putString("status_audio", audio)
                     .putLong("status_seen", now).apply();
         } else if (newStation) {
             getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
