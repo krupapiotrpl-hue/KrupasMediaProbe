@@ -21,9 +21,20 @@ public class FmMcuStateTest {
         s.accept(b(0xB5,0,13));s.accept(b(0xB1,2,5,0x29,0xCC));
         assertEquals("",s.suffix("107.0"));
     }
-    @Test public void noFalseStereoLocOrTp(){
+    @Test public void cachedPtyOnlyAfterRdsReturns(){
+        FmMcuState s=new FmMcuState();
+        s.accept(b(0xB1,2,6,0x2A,8));s.accept(b(0xB5,0,13));
+        s.accept(b(0xB1,2,5,0x29,0xCC));
+        s.accept(b(0xB1,2,6,0x2A,8));
+        assertEquals("",s.suffix("107.6"));
+        s.accept(b(0xB4,5));assertEquals("LIGHT",s.suffix("107.6"));
+        s.accept(b(0xB4,0));assertEquals("",s.suffix("107.6"));
+    }
+    @Test public void locBitAndNoFalseStereoOrTp(){
         FmMcuState s=new FmMcuState();
         s.accept(b(0xB0,0x60));s.accept(b(0xB4,5));
-        assertEquals("",s.suffix("107.0"));
+        assertEquals("LOC",s.suffix("107.0"));
+        s.accept(b(0xB0,0x50));assertEquals("DX",s.suffix("107.0"));
+        s.accept(b(0xB0,0x70));assertEquals("LOC",s.suffix("107.0"));
     }
 }
