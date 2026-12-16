@@ -22,6 +22,8 @@ final class FmMcuProbe {
     private boolean registered;
     private volatile boolean listening;
     private boolean callbackRegistered;
+    private final FmMcuState state=new FmMcuState();
+    FmMcuState state(){return state;}
     FmMcuProbe(Context ctx){c=ctx.getApplicationContext();}
     private final BroadcastReceiver receiver=new BroadcastReceiver(){
         @Override public void onReceive(Context ctx,Intent i){
@@ -63,7 +65,12 @@ final class FmMcuProbe {
                             byte[] data=(byte[])args[0];
                             if(data.length>0 && FmTrace.tunerStatus(data[0]&255,data.length)){
                                 byte[] copy=Arrays.copyOf(data,data.length);
-                                h.post(()->{if(listening)FmTrace.recordMcu(c,copy);});
+                                h.post(()->{
+                                    if(listening){
+                                        state.accept(copy);
+                                        FmTrace.recordMcu(c,copy);
+                                    }
+                                });
                             }
                         }
                         return null;

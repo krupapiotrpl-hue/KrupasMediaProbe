@@ -115,6 +115,7 @@ public final class MediaBridgeService extends Service {
         qfProbe=new QfOemBluetoothProbe(this);
         qfProbe.start();
         fmMcuProbe=new FmMcuProbe(this);
+        fmMcuProbe.start();
         callAudio=new CallAudioMonitor(this);
         registerMusicReceiver();
         IntentFilter wake = new IntentFilter();
@@ -138,8 +139,7 @@ public final class MediaBridgeService extends Service {
             fmMcuProbe.start();
         }
         if(intent!=null && ACTION_FM_TRACE_STOP.equals(intent.getAction())) {
-            FmTrace.end(this);
-            fmMcuProbe.stop();
+            FmTrace.end(this); // Keep the normal receive-only MCU listener alive.
         }
         if(intent!=null && ACTION_TEST_FM.equals(intent.getAction())){
             ble.send("FM:107.0"); ble.send("RDS:TEST FM");
@@ -530,10 +530,8 @@ public final class MediaBridgeService extends Service {
             // ESP 1.9x41 appends the FM: value to RADIO FM in the third line.
             // Never send a suffix without a station already sent: the same
             // value is also the firmware's first-line fallback when RDS is empty.
-            SharedPreferences flags = getSharedPreferences("krupas_fm_diagnostics", 0);
-            String status = FmIndicatorPolicy.current(now, flags.getLong("status_seen", 0),
-                    radioPackage, freq, flags.getString("status_pkg", ""),
-                    flags.getString("status_freq", ""), flags.getString("status_text", ""));
+            String status = fmMcuProbe == null ? "" : fmMcuProbe.state().suffix(freq);
+            if(fmMcuProbe!=null) diag("fm_mcu_state",fmMcuProbe.state().summary(freq));
             if (radioText.isEmpty() || oldStation.isEmpty() ||
                     (media.radio && !media.pkg.equals(radioPackage))) status = "";
             if (!status.equals(oldFmStatus)) {
