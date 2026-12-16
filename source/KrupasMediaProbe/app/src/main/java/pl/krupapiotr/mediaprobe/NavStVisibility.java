@@ -18,7 +18,8 @@ final class NavStVisibility {
     void reset() { learnedPkg=""; learnedLayout=""; learnedAt=-1; candidatePkg=""; candidateFreq=""; absentSince=-1; }
     String observe(long now,String pkg,String freq,boolean full,String layout,boolean anchors,
             boolean visibleST,String explicitMode) {
-        if (!full || freq.isEmpty()) { absentSince=-1; return ""; }
+        if (freq.isEmpty()) { absentSince=-1; return ""; }
+        // Positive visible evidence may survive a bounded tree scan. Absence never does.
         if (!pkg.equals(candidatePkg) || !freq.equals(candidateFreq)) {
             candidatePkg=pkg; candidateFreq=freq; absentSince=-1;
         }
@@ -26,12 +27,12 @@ final class NavStVisibility {
         if ("MONO".equals(explicitMode)) { absentSince=-1; return "MONO"; }
         if (visibleST || "STEREO".equals(explicitMode)) {
             absentSince=-1;
-            if (anchors && visibleST) {
+            if (full && anchors && visibleST) {
                 learnedPkg=pkg; learnedLayout=layout; learnedAt=now;
             }
             return "STEREO";
         }
-        if (!anchors || !pkg.equals(learnedPkg) || !layout.equals(learnedLayout)
+        if (!full || !anchors || !pkg.equals(learnedPkg) || !layout.equals(learnedLayout)
                 || learnedAt<0 || now<learnedAt || now-learnedAt>120000L) {
             absentSince=-1; return "";
         }
