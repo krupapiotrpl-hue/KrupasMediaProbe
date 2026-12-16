@@ -80,6 +80,7 @@ public final class MediaBridgeService extends Service {
     private String oldMedia="",oldMediaSource="",oldFreq="",oldStation="",oldDab="";
     private long sentMedia, sentRadio, sentStation, sentDab;
     private String oldRadioPackage = "";
+    private String oldBrandText = "";
     private String oldFmStatus = "";
     private boolean radioSessionStopped;
     // Only affects FM text; all other source routing remains unchanged.
@@ -472,6 +473,12 @@ public final class MediaBridgeService extends Service {
         java.util.List<String> sourceCommands = sourceAnnouncement.commands(
                 outgoingSource, SystemClock.elapsedRealtime());
         for (String command : sourceCommands) ble.send(command);
+        String brandText = getSharedPreferences("krupas_brand",MODE_PRIVATE).getString("text","TELE TECHNIKA").trim();
+        if (brandText.isEmpty()) brandText="TELE TECHNIKA";
+        if (!brandText.equals(oldBrandText)) {
+            oldBrandText=brandText;
+            diag("brand_text","ZAPISANY: "+brandText+" / oczekuje na obsluge w ESP");
+        }
         // CLEAR:ALL invalidates ESP caches, so resend all active metadata too.
         if (sourceCommands.contains("CLEAR:ALL")) {
             oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
