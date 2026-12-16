@@ -26,7 +26,8 @@ final class FmIndicatorPolicy {
             if (state == 0) continue;
             // Do not display two contradictory audio modes.
             if (label.equals("ST") && states.getOrDefault("MONO",0) == 2) continue;
-            if (label.equals("MONO") && states.getOrDefault("ST",0) > 0) continue;
+            if (label.equals("MONO") && (states.getOrDefault("ST",0) == 2 ||
+                    (state == 1 && states.getOrDefault("ST",0) == 1))) continue;
             String token = label + (state == 1 ? "?" : "");
             // Fits even an unnegotiated 20-byte BLE packet, including FM:.
             if (b.length() + (b.length() == 0 ? 0 : 1) + token.length() > 17) continue;
