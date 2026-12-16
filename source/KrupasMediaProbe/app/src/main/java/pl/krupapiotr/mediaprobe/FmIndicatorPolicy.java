@@ -19,6 +19,25 @@ final class FmIndicatorPolicy {
         Integer old = states.get(s);
         if (old == null || state == 2 || (old == 1 && state == 0)) states.put(s,state);
     }
+    // A static ST label is not proof of stereo, and an unchecked label
+    // is not proof of mono. Require one explicit, non-contradictory state.
+    String confirmedAudioMode() {
+        boolean stereo=states.getOrDefault("ST",0)==2;
+        boolean mono=states.getOrDefault("MONO",0)==2;
+        return stereo==mono ? "" : stereo ? "ST" : "MONO";
+    }
+    static String currentNavAudio(long now,long seen,boolean visible,
+            String pkg,String freq,String statusPkg,String statusFreq,String mode) {
+        if (!visible || !SourceRouter.isNavRadioPackage(pkg) || seen<=0 ||
+                now<seen || now-seen>5000 || freq.isEmpty() ||
+                !pkg.equals(statusPkg) || !freq.equals(statusFreq)) return "";
+        return "ST".equals(mode)||"MONO".equals(mode) ? mode : "";
+    }
+    static String appendAudio(String suffix,String mode) {
+        if (!"ST".equals(mode) && !"MONO".equals(mode)) return suffix;
+        String combined=suffix.isEmpty()?mode:suffix+" "+mode;
+        return combined.length()<=17?combined:suffix;
+    }
     String text() {
         StringBuilder b = new StringBuilder();
         for (String label : ORDER) {

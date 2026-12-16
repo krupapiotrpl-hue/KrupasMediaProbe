@@ -532,6 +532,11 @@ public final class MediaBridgeService extends Service {
             // value is also the firmware's first-line fallback when RDS is empty.
             String status = fmMcuProbe == null ? "" : fmMcuProbe.state().suffix(freq);
             if(fmMcuProbe!=null) diag("fm_mcu_state",fmMcuProbe.state().summary(freq));
+            SharedPreferences fmUi=getSharedPreferences("krupas_fm_diagnostics",0);
+            String navAudio=FmIndicatorPolicy.currentNavAudio(now,fmUi.getLong("status_seen",0),radioVisible,
+                radioPackage,freq,fmUi.getString("status_pkg",""),fmUi.getString("status_freq",""),fmUi.getString("status_audio",""));
+            diag("fm_nav_audio",SourceRouter.isNavRadioPackage(radioPackage) ? (navAudio.isEmpty()?"NIEROZSTRZYGNIETE":navAudio) : "NIE NAVRADIO");
+            status=FmIndicatorPolicy.appendAudio(status,navAudio);
             if (radioText.isEmpty() || oldStation.isEmpty() ||
                     (media.radio && !media.pkg.equals(radioPackage))) status = "";
             if (!status.equals(oldFmStatus)) {

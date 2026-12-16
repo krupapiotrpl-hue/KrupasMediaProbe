@@ -307,10 +307,12 @@ public final class RadioAccessibilityService extends AccessibilityService {
         if (root != null && !freq.isEmpty()) {
             getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
                     .putString("status_pkg", pkg).putString("status_freq", freq)
-                    .putString("status_text", fmStatus.text()).putLong("status_seen", now).apply();
+                    .putString("status_text", fmStatus.text())
+                    .putString("status_audio", SourceRouter.isNavRadioPackage(pkg) ? fmStatus.confirmedAudioMode() : "")
+                    .putLong("status_seen", now).apply();
         } else if (newStation) {
             getSharedPreferences("krupas_fm_diagnostics", MODE_PRIVATE).edit()
-                    .remove("status_pkg").remove("status_freq").remove("status_text").remove("status_seen").apply();
+                    .remove("status_pkg").remove("status_freq").remove("status_text").remove("status_audio").remove("status_seen").apply();
         }
 
         android.content.SharedPreferences.Editor e = pref.edit()

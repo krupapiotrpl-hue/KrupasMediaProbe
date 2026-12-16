@@ -190,6 +190,7 @@ public final class MainActivity extends Activity {
                 "HISTORIA DOSTĘPU (czas UTC ms / uptime ms):\n"+
                 getSharedPreferences("krupas_access_health",0).getString("events", "brak")+"\n"+
                 "FM STEREO/MONO / PTY / TP / TA (z UI): "+fm.getString("ui_indicators","BRAK ODCZYTU")+"\n"+
+                "FM NAV ST/MONO: "+d.getString("fm_nav_audio","OCZEKIWANIE")+"\n"+
                 "FM LINIA 3 (TX): "+d.getString("fm_line3","BRAK")+"\n"+
                 "FM MCU DEKODER: "+d.getString("fm_mcu_state","OCZEKIWANIE")+"\n"+
                 "FM TRACE: "+FmTrace.summary(this)+"\n"+
