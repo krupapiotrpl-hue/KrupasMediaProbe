@@ -1,7 +1,7 @@
-name: KRUPAS Media Pro 1.3.40 PHONE GRACE TEST
+name: KRUPAS Media Pro 1.3.41 OEM FM TEST
 on:
   push:
-    branches: ['fix/kmp-1340-call-fm-20261215']
+    branches: ['fix/kmp-1341-oem-fm-20261216']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,14 +25,14 @@ jobs:
         run: gradle -p source/KrupasMediaProbe testDebugUnitTest assembleDebug --no-daemon --console=plain --stacktrace
       - name: Verify test APK
         run: |
-          cp source/KrupasMediaProbe/app/build/outputs/apk/debug/app-debug.apk KRUPAS-Media-Pro-1.3.40-PHONE-GRACE-TEST.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KRUPAS-Media-Pro-1.3.40-PHONE-GRACE-TEST.apk
-          sha256sum KRUPAS-Media-Pro-1.3.40-PHONE-GRACE-TEST.apk > SHA256SUMS.txt
+          cp source/KrupasMediaProbe/app/build/outputs/apk/debug/app-debug.apk KRUPAS-Media-Pro-1.3.41-OEM-FM-TEST.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KRUPAS-Media-Pro-1.3.41-OEM-FM-TEST.apk
+          sha256sum KRUPAS-Media-Pro-1.3.41-OEM-FM-TEST.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: KRUPAS-Media-Pro-1.3.40-PHONE-GRACE-TEST
+          name: KRUPAS-Media-Pro-1.3.41-OEM-FM-TEST
           path: |
-            KRUPAS-Media-Pro-1.3.40-PHONE-GRACE-TEST.apk
+            KRUPAS-Media-Pro-1.3.41-OEM-FM-TEST.apk
             SHA256SUMS.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
