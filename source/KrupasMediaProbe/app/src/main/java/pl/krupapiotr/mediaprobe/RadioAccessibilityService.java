@@ -151,6 +151,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
         List<String> screenLabels = new ArrayList<>();
         List<String> eventLabels = new ArrayList<>();
         FmIndicatorPolicy fmStatus = new FmIndicatorPolicy();
+        java.util.TreeSet<String> fmNodes = new java.util.TreeSet<>();
+        boolean traceFm = radio && FmTrace.active(this);
         if (event != null) {
             if (event.getText() != null)
                 for (CharSequence text : event.getText())
@@ -166,6 +168,10 @@ public final class RadioAccessibilityService extends AccessibilityService {
             if (radio && node.isVisibleToUser()) {
                 fmStatus.observe(node.getText(), node.isCheckable(), node.isChecked(), node.isSelected());
                 fmStatus.observe(node.getContentDescription(), node.isCheckable(), node.isChecked(), node.isSelected());
+                if (traceFm) {
+                    String detail = FmTrace.node(node);
+                    if (!detail.isEmpty() && fmNodes.size() < 24) fmNodes.add(detail);
+                }
             }
             if (node.getText() != null) { addUnique(strings, node.getText().toString()); addRadioLabel(screenLabels, radio, node.getText().toString()); }
             if (node.getContentDescription() != null) { addUnique(strings, node.getContentDescription().toString()); addRadioLabel(screenLabels, radio, node.getContentDescription().toString()); }
@@ -224,6 +230,9 @@ public final class RadioAccessibilityService extends AccessibilityService {
         String previousStation = pref.getString("station", "");
         if (!SourceRouter.validStation(previousStation)) previousStation = "";
         boolean tuned = !freq.isEmpty() && !freq.equals(previousFreq);
+        if (traceFm && root != null) {
+            FmTrace.recordUi(this, pkg + " " + freq + " " + fmNodes.toString());
+        }
         boolean packageChanged = !pkg.equals(pref.getString("pkg", ""));
         boolean newStation = tuned || packageChanged;
         boolean oem = !SourceRouter.isNavRadioPackage(pkg);

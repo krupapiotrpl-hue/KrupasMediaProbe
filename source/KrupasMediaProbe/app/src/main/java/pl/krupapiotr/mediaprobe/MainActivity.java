@@ -42,6 +42,13 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Test FM",()->startBridge(MediaBridgeService.ACTION_TEST_FM));
         addButton(buttons,"Test MP3",()->startBridge(MediaBridgeService.ACTION_TEST_MP3));
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
+        addButton(buttons,"FM: START LOG",()->startBridge(MediaBridgeService.ACTION_FM_TRACE_START));
+        addButton(buttons,"FM: ZNACZNIK",()->{
+            final String[] marks={"TA ON","TA OFF","AF ON","AF OFF","LOC ON","LOC OFF","STEREO","MONO","TP/PTY","INNE"};
+            new android.app.AlertDialog.Builder(this).setTitle("Oznacz aktualny stan radia")
+                .setItems(marks,(dialog,which)->{FmTrace.mark(this,marks[which]);refresh();}).show();
+        });
+        addButton(buttons,"FM: STOP LOG",()->{startBridge(MediaBridgeService.ACTION_FM_TRACE_STOP);});
         addButton(buttons,"Kopiuj",()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null && status!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KRUPAS diagnostyka",status.getText()));
@@ -184,6 +191,8 @@ public final class MainActivity extends Activity {
                 getSharedPreferences("krupas_access_health",0).getString("events", "brak")+"\n"+
                 "FM STEREO/MONO / PTY / TP / TA (z UI): "+fm.getString("ui_indicators","BRAK ODCZYTU")+"\n"+
                 "FM LINIA 3 (TX): "+d.getString("fm_line3","BRAK")+" / ? = stan niepotwierdzony\n"+
+                "FM TRACE: "+FmTrace.summary(this)+"\n"+
+                "FM HISTORIA (MCU/UI/QF):\n"+FmTrace.history(this)+"\n"+
                 "FM OSTATNI ODCZYT: "+(fm.getLong("seen",0L)==0L?"BRAK":new java.util.Date(fm.getLong("seen",0L)).toString())+"\n"+
                 "FM SUROWE ELEMENTY: "+fm.getString("ui_nodes","BRAK ODCZYTU")+"\n"+
                 "OSTATNI EKRAN FM: "+r.getString("nodes","brak")+"\n\n"+

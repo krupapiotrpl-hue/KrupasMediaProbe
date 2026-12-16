@@ -61,6 +61,9 @@ public final class MediaBridgeService extends Service {
     private PhoneCallMonitor phone;
     private HfpCallMonitor hfp;
     private QfOemBluetoothProbe qfProbe;
+    private FmMcuProbe fmMcuProbe;
+    static final String ACTION_FM_TRACE_START="pl.krupapiotr.mediaprobe.FM_TRACE_START";
+    static final String ACTION_FM_TRACE_STOP="pl.krupapiotr.mediaprobe.FM_TRACE_STOP";
     private CallAudioMonitor callAudio;
     private final CallStatusTracker callTracker = new CallStatusTracker();
     private final CallIdentityCache callIdentity = new CallIdentityCache();
@@ -111,6 +114,7 @@ public final class MediaBridgeService extends Service {
         hfp.start();
         qfProbe=new QfOemBluetoothProbe(this);
         qfProbe.start();
+        fmMcuProbe=new FmMcuProbe(this);
         callAudio=new CallAudioMonitor(this);
         registerMusicReceiver();
         IntentFilter wake = new IntentFilter();
@@ -129,6 +133,14 @@ public final class MediaBridgeService extends Service {
         String trigger=intent==null?"SYSTEM_STICKY":intent.getStringExtra("bridge_trigger");
         if(trigger==null)trigger="MANUAL_OR_ACTIVITY";
         BootReceiver.record(this,"BRIDGE_RUNNING "+trigger);
+        if(intent!=null && ACTION_FM_TRACE_START.equals(intent.getAction())) {
+            FmTrace.begin(this);
+            fmMcuProbe.start();
+        }
+        if(intent!=null && ACTION_FM_TRACE_STOP.equals(intent.getAction())) {
+            FmTrace.end(this);
+            fmMcuProbe.stop();
+        }
         if(intent!=null && ACTION_TEST_FM.equals(intent.getAction())){
             ble.send("FM:107.0"); ble.send("RDS:TEST FM");
         }
@@ -152,6 +164,8 @@ public final class MediaBridgeService extends Service {
         if(phone!=null)phone.stop();
         if(hfp!=null)hfp.stop();
         if(qfProbe!=null)qfProbe.stop();
+        if(fmMcuProbe!=null)fmMcuProbe.stop();
+        FmTrace.end(this);
         if(ble!=null)ble.stop();
         super.onDestroy();
     }
