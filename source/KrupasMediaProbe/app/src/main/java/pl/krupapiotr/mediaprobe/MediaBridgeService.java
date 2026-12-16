@@ -536,7 +536,7 @@ public final class MediaBridgeService extends Service {
             String navAudio=FmIndicatorPolicy.currentNavAudio(now,fmUi.getLong("status_seen",0),radioVisible,
                 radioPackage,freq,fmUi.getString("status_pkg",""),fmUi.getString("status_freq",""),fmUi.getString("status_audio",""));
             diag("fm_nav_audio",SourceRouter.isNavRadioPackage(radioPackage) ? (navAudio.isEmpty()?"NIEROZSTRZYGNIETE":navAudio) : "NIE NAVRADIO");
-            status=FmIndicatorPolicy.appendAudio(status,navAudio);
+            status=FmIndicatorPolicy.appendAudio(status,navAudio,ble.fmPayloadBudget());
             if (radioText.isEmpty() || oldStation.isEmpty() ||
                     (media.radio && !media.pkg.equals(radioPackage))) status = "";
             if (!status.equals(oldFmStatus)) {

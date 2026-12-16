@@ -20,12 +20,14 @@ public class FmIndicatorPolicyTest {
         assertEquals("",FmIndicatorPolicy.currentNavAudio(7000,1000,true,pkg,"102.2",pkg,"102.2","STEREO"));
         assertEquals("",FmIndicatorPolicy.currentNavAudio(2000,1000,false,pkg,"102.2",pkg,"102.2","STEREO"));
         assertEquals("",FmIndicatorPolicy.currentNavAudio(2000,1000,true,"com.oem.radio","102.2","com.oem.radio","102.2","STEREO"));
-        assertEquals("DX POP STEREO",FmIndicatorPolicy.appendAudio("DX POP","STEREO"));
-        assertEquals("DX POP MONO",FmIndicatorPolicy.appendAudio("DX POP","MONO"));
-        assertEquals("STEREO",FmIndicatorPolicy.appendAudio("","STEREO"));
-        assertEquals("AF TA LOC STEREO",FmIndicatorPolicy.appendAudio("AF TA LOC RELIGION","STEREO"));
-        assertEquals("AF TA LOC MONO",FmIndicatorPolicy.appendAudio("AF TA LOC RELIGION","MONO"));
-        assertEquals("DX POP",FmIndicatorPolicy.appendAudio("DX POP",""));
+        assertEquals("DX POP STEREO",FmIndicatorPolicy.appendAudio("DX POP","STEREO",17));
+        assertEquals("DX POP MONO",FmIndicatorPolicy.appendAudio("DX POP","MONO",17));
+        assertEquals("STEREO",FmIndicatorPolicy.appendAudio("","STEREO",17));
+        assertEquals("AF TA LOC STEREO",FmIndicatorPolicy.appendAudio("AF TA LOC RELIGION","STEREO",17));
+        assertEquals("AF TA LOC MONO",FmIndicatorPolicy.appendAudio("AF TA LOC RELIGION","MONO",17));
+        assertEquals("DX POP",FmIndicatorPolicy.appendAudio("DX POP","",17));
+        assertEquals("AF TA LOC RELIGION STEREO",FmIndicatorPolicy.appendAudio("AF TA LOC RELIGION","STEREO",179));
+        assertEquals("AF TA LOC RELIGION MONO",FmIndicatorPolicy.appendAudio("AF TA LOC RELIGION","MONO",179));
     }
     @Test public void visibleTextIsUnconfirmed() {
         FmIndicatorPolicy f=new FmIndicatorPolicy();

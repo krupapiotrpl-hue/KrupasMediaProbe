@@ -33,12 +33,12 @@ final class FmIndicatorPolicy {
                 !pkg.equals(statusPkg) || !freq.equals(statusFreq)) return "";
         return "STEREO".equals(mode)||"MONO".equals(mode) ? mode : "";
     }
-    static String appendAudio(String suffix,String mode) {
+    static String appendAudio(String suffix,String mode,int budget) {
         if (!"STEREO".equals(mode) && !"MONO".equals(mode)) return suffix;
         // Keep complete audio mode and tuner settings; PTY is the last
-        // optional token and is omitted if the 17-character BLE budget is exceeded.
+        // optional token and is omitted only if the negotiated BLE budget is exceeded.
         String remaining=suffix.trim();
-        while(!remaining.isEmpty() && remaining.length()+1+mode.length()>17) {
+        while(!remaining.isEmpty() && remaining.length()+1+mode.length()>budget) {
             int last=remaining.lastIndexOf(' ');
             remaining=last<0?"":remaining.substring(0,last);
         }

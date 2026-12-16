@@ -63,6 +63,7 @@ final class BleDisplayClient {
 
     BleDisplayClient(Context c,Runnable onReady) {context=c.getApplicationContext();notifyReady=onReady;}
     String status(){return status;}
+    int fmPayloadBudget(){return Math.min(384,Math.max(20,negotiatedMtu-3))-3;}
     boolean ready(){return ready && write!=null;} // Only the legacy write channel is ready for media TX.
 
     private boolean has(String permission){return Build.VERSION.SDK_INT<23||context.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
