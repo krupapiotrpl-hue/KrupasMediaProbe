@@ -48,10 +48,16 @@ public final class MediaBridgeService extends Service {
     private boolean wakeRegistered;
     private final BroadcastReceiver wakeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            AccessHealth.event(context, "WAKE " + intent.getAction());
+            String action = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) { screenWasOff=true; return; }
+            AccessHealth.event(context, "WAKE " + action);
             AccessHealth.recoverNotificationListener(context);
             if(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction()) &&
                     intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE,-1)!=android.bluetooth.BluetoothAdapter.STATE_ON)return;
+            if ((Intent.ACTION_SCREEN_ON.equals(action) && screenWasOff) ||
+                    android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED.equals(action))
+                beginSync(action);
+            if (Intent.ACTION_SCREEN_ON.equals(action)) screenWasOff=false;
             if(ble!=null)ble.wake();
             sentRadio=sentStation=0; // Force current FM text after wake, even if unchanged.
             h.removeCallbacks(loop);
@@ -88,7 +94,32 @@ public final class MediaBridgeService extends Service {
     private final StationRdsRotator stationRdsRotator = new StationRdsRotator();
     private long fmInactiveAt;
     private final FmHoldPolicy fmHold = new FmHoldPolicy();
+    private final StartupFreshness startup = new StartupFreshness();
+    private long lastLoopAt = -1L;
+    private boolean screenWasOff;
+    private void beginSync(String reason) {
+        final long now = SystemClock.elapsedRealtime();
+        if (!startup.begin(System.currentTimeMillis(), now)) return;
+        // Old UI fields must not become current simply because a later empty
+        // accessibility sample renews the old preference timestamp.
+        getSharedPreferences("krupas_radio", 0).edit().clear().apply();
+        getSharedPreferences("krupas_fm_diagnostics", 0).edit()
+                .remove("status_seen").remove("status_audio").apply();
+        fmHold.reset();
+        stationRdsRotator.reset();
+        fmInactiveAt = startup.sinceWall();
+        oldFreq=oldStation=oldRadioPackage=oldFmStatus="";
+        oldMedia=oldMediaSource=oldDab="";
+        sentMedia=sentRadio=sentStation=sentDab=0;
+        sourceAnnouncement.reset();
+        diag("startup_sync", "NOWA SESJA / " + reason + " / oczekiwanie na aktualne dane");
+        AccessHealth.event(this, "FRESH_SYNC " + reason);
+        if (fmMcuProbe != null) fmMcuProbe.start();
+    }
     private final Runnable loop=new Runnable(){@Override public void run(){
+        long now = SystemClock.elapsedRealtime();
+        if (lastLoopAt >= 0 && now - lastLoopAt > 12000L) beginSync("LOOP_GAP");
+        lastLoopAt = now;
         try{refresh();}catch(Exception e){diag("error",e.toString());}
         h.postDelayed(this,1500);
     }};
@@ -96,6 +127,7 @@ public final class MediaBridgeService extends Service {
     @Override public void onCreate(){
         super.onCreate();
         foreground();
+        beginSync("SERVICE_CREATE");
         running=true;
         active=this;
         RecoveryScheduler.ensure(this);
@@ -108,6 +140,8 @@ public final class MediaBridgeService extends Service {
             oldFmStatus="";
             phoneClearPending=true;
             diag("connect",""+System.currentTimeMillis());
+            AccessHealth.recoverNotificationListener(this);
+            if (fmMcuProbe != null) fmMcuProbe.start();
             h.removeCallbacks(loop);
             h.post(loop);
         });
@@ -124,6 +158,7 @@ public final class MediaBridgeService extends Service {
         registerMusicReceiver();
         IntentFilter wake = new IntentFilter();
         wake.addAction(Intent.ACTION_SCREEN_ON);
+        wake.addAction(Intent.ACTION_SCREEN_OFF);
         wake.addAction(Intent.ACTION_USER_PRESENT);
         wake.addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wake, Context.RECEIVER_EXPORTED);
@@ -219,15 +254,16 @@ public final class MediaBridgeService extends Service {
         final SharedPreferences radio = getSharedPreferences("krupas_radio", 0);
         final String radioPackage = radio.getString("pkg", "");
         final boolean oemFm = SourceRouter.isRadioPackage(radioPackage) && !SourceRouter.isNavRadioPackage(radioPackage);
-        final String freq = SourceRouter.clean(radio.getString("freq", ""));
-        String station = SourceRouter.cleanRds(radio.getString("station", ""));
-        final String screenRds = SourceRouter.cleanRds(radio.getString("rds", ""));
-        final long rdsSeen = radio.getLong("rds_seen", 0);
         final long radioSeen = radio.getLong("seen", 0);
-        final boolean radioVisible = radio.getBoolean("visible", false);
+        final boolean currentUi = startup.accepts(radioSeen, now);
+        final String freq = currentUi ? SourceRouter.clean(radio.getString("freq", "")) : "";
+        String station = currentUi ? SourceRouter.cleanRds(radio.getString("station", "")) : "";
+        final String screenRds = currentUi ? SourceRouter.cleanRds(radio.getString("rds", "")) : "";
+        final long rdsSeen = radio.getLong("rds_seen", 0);
+        final boolean radioVisible = currentUi && radio.getBoolean("visible", false);
         // The accessibility window may be hidden while the radio keeps playing.
         // Accept only recent captured metadata; never treat cached text as indefinitely live.
-        boolean radioLive = radioSeen > 0 &&
+        boolean radioLive = currentUi &&
                 now >= radioSeen && now - radioSeen <= 25000 &&
                 (!freq.isEmpty() || !station.isEmpty() || !screenRds.isEmpty());
 
@@ -256,12 +292,10 @@ public final class MediaBridgeService extends Service {
             radioLive = true;
             // Prefer actual radio session/notification data. Do not reuse UI
             // metadata indefinitely or associate another radio's screen with it.
-            if (!oemFm) {
-                station = media.pkg.equals(radioPackage) && !station.isEmpty()
-                        ? station : SourceRouter.cleanRds(media.title);
-            } else if (!media.pkg.equals(radioPackage) && !radioVisible) {
-                station = ""; // Never attach another app's cached metadata to OEM FM.
-            }
+            // An active controller snapshot is preferable to retained UI.
+            // Keep a genuinely current, visible same-package label for rotation.
+            station = StartupFreshness.radioLabel(media.pkg, radioPackage,
+                    radioVisible, station, SourceRouter.cleanRds(media.title));
         }
 
         // Keep recently confirmed FM through missing UI samples, but yield to a
@@ -277,7 +311,7 @@ public final class MediaBridgeService extends Service {
                 radioLive ? "AKTYWNE FM" : "BRAK POTWIERDZENIA FM");
 
         // Prefer fresh RDS from the same radio over the fixed station label.
-        boolean rdsCurrent = radioLive && rdsSeen > 0 && now >= rdsSeen &&
+        boolean rdsCurrent = radioLive && startup.accepts(rdsSeen, now) &&
                 now - rdsSeen <= FmHoldPolicy.GRACE_MS && !screenRds.isEmpty() &&
                 !SourceRouter.sameRadioLabel(screenRds, station) &&
                 (!media.radio || media.pkg.equals(radio.getString("pkg", "")));
@@ -311,6 +345,9 @@ public final class MediaBridgeService extends Service {
             fmInactiveAt = now;
             radioText = rdsCurrent ? screenRds : station;
         }
+        diag("startup_sync", startup.status(now, preferRadio ? "FM" :
+                preferDab ? "DAB" : !media.title.isEmpty() ? "MEDIA" : "NONE",
+                preferRadio ? radioText : media.title, media.state, currentUi, ble.ready()));
         diag("dab_status", (preferDab ? "AKTYWNE" : "NIEAKTYWNE") + " / " +
                 media.pkg + " / " + (media.dab ? media.title : "") + " / " + media.state);
         diag("route", preferDab ? "DAB+ / " + media.state :
@@ -662,7 +699,7 @@ public final class MediaBridgeService extends Service {
         MediaResult m = new MediaResult();
         SharedPreferences p=getSharedPreferences("krupas_dab_ui",0);
         long stamp=p.getLong("seen",0);
-        if(stamp<=0 || now<stamp || now-stamp>7000 || !p.getBoolean("visible",false))return m;
+        if(!startup.accepts(stamp, now) || now-stamp>7000 || !p.getBoolean("visible",false))return m;
         m.title=SourceRouter.clean(p.getString("title",""));
         if(m.title.isEmpty())return m;
         m.pkg=p.getString("pkg","com.zoulou.dab");m.state="DAB UI";m.dab=true;
@@ -672,7 +709,7 @@ public final class MediaBridgeService extends Service {
         SharedPreferences p=getSharedPreferences("krupas_legacy",0);
         MediaResult x=new MediaResult();
         long t=p.getLong("seen",0);
-        if(t<=0 || now<t || now-t>8000 || !p.getBoolean("playing",false))return x;
+        if(!startup.accepts(t, now) || now-t>8000 || !p.getBoolean("playing",false))return x;
         x.title=SourceRouter.mediaDisplay(p.getString("title",""),p.getString("artist",""));
         x.pkg=p.getString("pkg","legacy");x.state="LEGACY";
         return x;
@@ -681,7 +718,7 @@ public final class MediaBridgeService extends Service {
         MediaResult m=new MediaResult();
         SharedPreferences p=getSharedPreferences("krupas_mp3_ui",0);
         long stamp=p.getLong("seen",0);
-        if(stamp==0 || now<stamp || now-stamp>7000 || stamp<radioSeen || !p.getBoolean("visible",false))return m;
+        if(!startup.accepts(stamp, now) || now-stamp>7000 || stamp<radioSeen || !p.getBoolean("visible",false))return m;
         m.title=SourceRouter.clean(p.getString("title",""));
         m.pkg=p.getString("pkg","mp3-ui");m.state="MP3 UI";
         return m;
@@ -690,7 +727,7 @@ public final class MediaBridgeService extends Service {
         MediaResult m=new MediaResult();
         SharedPreferences p=getSharedPreferences("krupas_mp3_notification",0);
         long t=p.getLong("seen",0);
-        if(t==0 || now<t || now-t>12000 || t<radioSeen)return m;
+        if(!startup.accepts(t, now) || now-t>12000 || t<radioSeen)return m;
         m.title=SourceRouter.clean(p.getString("title",""));
         m.pkg=p.getString("pkg","notification");m.state="NOTIFICATION";
         return m;

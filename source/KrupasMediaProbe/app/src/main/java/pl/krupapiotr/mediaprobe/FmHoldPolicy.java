@@ -4,6 +4,7 @@ package pl.krupapiotr.mediaprobe;
 final class FmHoldPolicy {
     static final long GRACE_MS = 120000L;
     private long lastConfirmed = -1L;
+    void reset() { lastConfirmed = -1L; }
     boolean update(long now, boolean live, boolean stopped, boolean otherSource) {
         if (stopped || otherSource) { lastConfirmed = -1L; return false; }
         if (live) { lastConfirmed = now; return false; }

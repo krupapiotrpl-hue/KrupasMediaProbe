@@ -210,6 +210,9 @@ public final class MainActivity extends Activity {
                 "RDS DYNAMICZNY: "+d.getString("rds_status","BRAK")+"\n"+
                 "PODTRZYMANIE FM: "+d.getString("fm_hold","BRAK")+"\n"+
                 AccessHealth.summary(this)+"\n"+
+                "SYNCHRONIZACJA STARTOWA: "+d.getString("startup_sync","BRAK")+"\n"+
+                "QF FM API (ODCZYT LISTY METOD): "+d.getString("qf_fm_api","BRAK")+"\n"+
+                "QF FM OSTATNIE ZDARZENIE: "+d.getString("qf_fm_event","BRAK")+" / "+d.getLong("qf_fm_event_at",0L)+"\n"+
                 "AUTOSTART: "+d.getString("autostart","BRAK")+"\n"+
                 "AUTOSTART AWARYJNY: "+d.getString("recovery_scheduler","BRAK")+"\n"+
                 "TRYB TELEMETRII: "+d.getString("telemetry_mode","BRAK")+"\n"+
