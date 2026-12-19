@@ -50,6 +50,10 @@ final class CallStatusTracker {
         return active;
     }
 
+    boolean holdByAudio(boolean sco, boolean voice, boolean gpt) {
+        return active && !gpt && (sco || voice);
+    }
+
     String reason() { return reason; }
     long lastEvidenceAt() { return lastEvidence; }
 }
