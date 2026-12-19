@@ -79,6 +79,8 @@ public final class MediaBridgeService extends Service {
     private boolean phoneClearPending = true;
     private String lastPhoneText="";
     private boolean gptDisplayed;
+    // ESP may retain a voice overlay when BLE disconnects or the bridge restarts.
+    private boolean gptClearPending = true;
     private long lastGptSent;
     private long lastPhoneSent;
     private long testPhoneUntil;
@@ -136,6 +138,7 @@ public final class MediaBridgeService extends Service {
             sourceAnnouncement.reset();
             phoneDisplayed=false;lastPhoneSent=0;lastPhoneText="";
             gptDisplayed=false;lastGptSent=0;
+            gptClearPending=true;
             oldBrandText="";sentBrand=0;
             oldFmStatus="";
             phoneClearPending=true;
@@ -426,7 +429,13 @@ public final class MediaBridgeService extends Service {
         // renders the existing T| marker from a PHONE: payload.
         if(ongoingCall||testCall){
             // Exit GPT before sending PHONE; never send SOURCE:OFF during an overlay.
-            if(gptDisplayed && ble.ready()) ble.send("GPT:OFF");
+            if(gptDisplayed || gptClearPending){
+                gptClearPending=true;
+                if(ble.ready()){
+                    ble.send("GPT:OFF");
+                    gptClearPending=false;
+                }
+            }
             gptDisplayed=false;lastGptSent=0;
             String phase=CallDisplayPolicy.select(
                     hfpActive, hfpActive?hfp.phase():"",
@@ -495,12 +504,17 @@ public final class MediaBridgeService extends Service {
             if(ble.ready() && (!gptDisplayed || now-lastGptSent>=5000L)){
                 ble.send("GPT:ON");
                 gptDisplayed=true;lastGptSent=now;
+                gptClearPending=false;
             }
             diag("route","GPT VOICE / TX GPT:ON");
             return;
         }
-        if(gptDisplayed){
-            if(ble.ready())ble.send("GPT:OFF");
+        if(gptDisplayed || gptClearPending){
+            gptClearPending=true;
+            if(ble.ready()){
+                ble.send("GPT:OFF");
+                gptClearPending=false;
+            }
             gptDisplayed=false;lastGptSent=0;
             sourceAnnouncement.reset();
             oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
