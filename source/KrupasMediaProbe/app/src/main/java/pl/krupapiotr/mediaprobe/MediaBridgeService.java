@@ -403,10 +403,12 @@ public final class MediaBridgeService extends Service {
         long hfpEndAt = hfpActive || localCall ? 0L : (hfp==null?0:hfp.endedAt());
         long localEndAt = localCall || hfpActive ? 0L : (phone==null?0:phone.endedAt());
         long endAt = Math.max(uiEndAt, Math.max(hfpEndAt, localEndAt));
-        boolean ongoingCall = callTracker.update(now,callConfirmed,endAt);
+        boolean audioHold = audio != null && callTracker.holdByAudio(
+                audio.sco, audio.voicePlayback, gptVoice);
+        boolean ongoingCall = callTracker.update(now,callConfirmed || audioHold,endAt);
         String evidence = hfpActive ? "HFP" : localCall ? "TELEFONIA" :
                 uiCall ? "OKNO ROZMOWY" : audioCandidate ? "AUDIO BT" :
-                notificationCall.active ? "POWIADOMIENIE ROZMOWY" : "BRAK";
+                notificationCall.active ? "POWIADOMIENIE ROZMOWY" : audioHold ? "AUDIO PODTRZYMANIE" : "BRAK";
         diag("audio_status",(audio==null?"NIEDOSTEPNE":audio.status())+
                 " / oknoBT="+phoneWindow+" / probka="+audioCandidate+
                 " / rozmowa="+ongoingCall);
@@ -420,7 +422,7 @@ public final class MediaBridgeService extends Service {
         // the tracker grace timeout) clears it before another call may start.
         traceCall("HFP="+hfpActive+" TEL="+localCall+" UI="+uiCall+" WINDOW="+phoneWindow+
                 " AUDIO="+audioCandidate+" NOTIF="+notificationCall.active+" BLE="+ble.ready()+
-                " END="+endAt+" STATE="+ongoingCall+" "+callTracker.reason()+
+                " AUDIO_HOLD="+audioHold+" END="+endAt+" STATE="+ongoingCall+" "+callTracker.reason()+
                 " "+(audio==null?"NO_AUDIO":audio.status()));
         if(!ongoingCall) callIdentity.clear();
         if(ongoingCall)testPhoneUntil=0;
