@@ -75,7 +75,8 @@ public class MediaProbeNotificationService extends NotificationListenerService {
             CallSnapshot best=new CallSnapshot(false,"","",false,"","");
             for(StatusBarNotification item:active) {
                 if(item==null || item.getNotification()==null ||
-                        context.getPackageName().equals(item.getPackageName()))continue;
+                        context.getPackageName().equals(item.getPackageName()) ||
+                        "com.openai.chatgpt".equals(item.getPackageName()))continue;
                 Notification n=item.getNotification();
                 String title=text(n.extras,Notification.EXTRA_TITLE);
                 String body=text(n.extras,Notification.EXTRA_TEXT);

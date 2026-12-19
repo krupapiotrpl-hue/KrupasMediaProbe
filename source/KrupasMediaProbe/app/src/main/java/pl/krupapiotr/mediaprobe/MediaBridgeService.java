@@ -373,13 +373,13 @@ public final class MediaBridgeService extends Service {
                 audio.mode,audio.sco,audio.voicePlayback,phoneWindow);
         MediaProbeNotificationService.CallSnapshot notificationCall =
                 MediaProbeNotificationService.activeCall(this);
-        // GPT is a separate overlay, positively identified by its own notification.
-        // HFP/local cellular calls take priority; never infer GPT from SCO alone.
-        boolean gptVoice = MediaProbeNotificationService.activeGptVoice() && !localCall && !uiCall;
-        boolean gptNotification = notificationCall.active && "com.openai.chatgpt".equals(notificationCall.pkg);
-        boolean callConfirmed = localCall || uiCall ||
-                (!gptVoice && (hfpActive || audioCandidate || (notificationCall.active && !gptNotification)));
-        diag("gpt_voice",gptVoice?"AKTYWNE / NAPIS FIRMOWY":"NIEAKTYWNE");
+        // Phone and GPT evidence are independent of FM/UI metadata freshness.
+        // A real HFP/phone call takes precedence over a lingering GPT notification.
+        boolean gptVoice = MediaProbeNotificationService.activeGptVoice();
+        boolean callConfirmed = VoiceOverlayPolicy.phoneEvidence(localCall, uiCall,
+                hfpActive, notificationCall.active, audioCandidate, gptVoice,
+                phoneWindow, audio!=null && audio.mode==android.media.AudioManager.MODE_IN_CALL);
+        diag("gpt_voice",gptVoice?"WYKRYTO ROZMOWE CHATGPT":"NIEAKTYWNE");
         if (ble.ready()) {
             String brandText = getSharedPreferences("krupas_brand",MODE_PRIVATE).getString("text","TELE TECHNIKA").trim();
             if (brandText.isEmpty()) brandText="TELE TECHNIKA";
@@ -388,30 +388,6 @@ public final class MediaBridgeService extends Service {
                 oldBrandText=brandText;sentBrand=now;
                 diag("brand_text","TX BRAND: "+brandText+" / wymaga obslugi BRAND w ESP");
             }
-        }
-        if(gptVoice){
-            if(ble.ready()){
-                if(!gptDisplayed) {
-                    ble.send("GPT:OFF");
-                    if(phoneDisplayed || phoneClearPending) ble.send("PHONE:OFF");
-                    sourceAnnouncement.reset();
-                    gptDisplayed=true;lastGptSent=now;
-                    phoneDisplayed=false;phoneClearPending=false;
-                }
-                for (String command : sourceAnnouncement.commands("OFF", SystemClock.elapsedRealtime())) ble.send(command);
-            }
-            diag("route","GPT VOICE / NAPIS FIRMOWY");
-            callTracker.update(now,false,0);
-            callIdentity.clear();
-            return;
-        }
-        if(gptDisplayed){
-            if(ble.ready())ble.send("GPT:OFF");
-            gptDisplayed=false;lastGptSent=0;
-            phoneClearPending=true;
-            sourceAnnouncement.reset();
-            oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
-            sentMedia=sentRadio=sentStation=sentDab=0;
         }
         // A number in a BT window is identity evidence, not a call by itself.
         diag("call_notification",notificationCall.active?
@@ -449,6 +425,9 @@ public final class MediaBridgeService extends Service {
         // Phone overlays are emitted only on confirmed call evidence. ESP
         // renders the existing T| marker from a PHONE: payload.
         if(ongoingCall||testCall){
+            // Exit GPT before sending PHONE; never send SOURCE:OFF during an overlay.
+            if(gptDisplayed && ble.ready()) ble.send("GPT:OFF");
+            gptDisplayed=false;lastGptSent=0;
             String phase=CallDisplayPolicy.select(
                     hfpActive, hfpActive?hfp.phase():"",
                     uiCall, uiCall?phoneUi.getString("phase",""):"",
@@ -508,6 +487,25 @@ public final class MediaBridgeService extends Service {
             sourceAnnouncement.reset();
             oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
             sentMedia=sentRadio=sentStation=sentDab=0;
+        }
+
+        // Restore the established GPT protocol rather than clearing the display.
+        // PHONE:OFF above runs before GPT:ON when a phone call has just ended.
+        if(gptVoice){
+            if(ble.ready() && (!gptDisplayed || now-lastGptSent>=5000L)){
+                ble.send("GPT:ON");
+                gptDisplayed=true;lastGptSent=now;
+            }
+            diag("route","GPT VOICE / TX GPT:ON");
+            return;
+        }
+        if(gptDisplayed){
+            if(ble.ready())ble.send("GPT:OFF");
+            gptDisplayed=false;lastGptSent=0;
+            sourceAnnouncement.reset();
+            oldMedia=oldMediaSource=oldFreq=oldStation=oldDab="";
+            sentMedia=sentRadio=sentStation=sentDab=0;
+            oldFmStatus="";
         }
 
         // Do not update cached sent values while BLE is disconnected.
