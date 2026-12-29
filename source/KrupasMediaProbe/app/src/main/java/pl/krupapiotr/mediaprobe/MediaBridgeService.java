@@ -27,6 +27,7 @@ import java.util.List;
 public final class MediaBridgeService extends Service {
     static final String ACTION_TEST_FM="pl.krupapiotr.mediaprobe.TEST_FM";
     static final String ACTION_TEST_MP3="pl.krupapiotr.mediaprobe.TEST_MP3";
+    static final String ACTION_TEST_MEDIA="pl.krupapiotr.mediaprobe.TEST_MEDIA";
     static final String ACTION_TEST_PHONE="pl.krupapiotr.mediaprobe.TEST_PHONE";
     private static volatile boolean running;
     private static volatile MediaBridgeService active;
@@ -188,6 +189,10 @@ public final class MediaBridgeService extends Service {
             ble.send("FM:107.0"); ble.send("RDS:TEST FM");
         }
         if(intent!=null && ACTION_TEST_MP3.equals(intent.getAction())) ble.send("TITLE:KRUPAS TEST MP3");
+        if(intent!=null && ACTION_TEST_MEDIA.equals(intent.getAction())) {
+            if(ble.ready()) { ble.send("TEST:MEDIA691"); diag("media_test","TEST MEDIA - TX"); }
+            else diag("media_test","BRAK BLE - TEST NIE WYSLANY");
+        }
         if(intent!=null && ACTION_TEST_PHONE.equals(intent.getAction())) {
             testPhoneUntil=System.currentTimeMillis()+6000;
             phoneDisplayed=false; // force test message even after an earlier test
@@ -370,6 +375,7 @@ public final class MediaBridgeService extends Service {
         long windowSeen = phoneUi.getLong("window_seen",0);
         boolean phoneWindow = phoneUi.getBoolean("phone_window",false) &&
                 windowSeen>0 && now>=windowSeen && now-windowSeen<=7000;
+        uiCall = uiCall && phoneWindow;
         long hintSeen = phoneUi.getLong("caller_positive_seen",0);
         boolean callerEvidence = hintSeen>0 && now>=hintSeen && now-hintSeen<=4000;
         CallAudioMonitor.Snapshot audio = callAudio==null?null:callAudio.snapshot();
@@ -383,7 +389,7 @@ public final class MediaBridgeService extends Service {
         boolean audioInCall = audio != null &&
                 audio.mode == android.media.AudioManager.MODE_IN_CALL;
         boolean callConfirmed = VoiceOverlayPolicy.phoneEvidence(localCall, uiCall,
-                hfpActive, notificationCall.active, audioCandidate, gptVoice, audioInCall);
+                hfpActive, notificationCall.active, audioCandidate && phoneWindow, gptVoice, audioInCall);
         diag("gpt_voice",gptVoice?"WYKRYTO ROZMOWE CHATGPT":"NIEAKTYWNE");
         if (ble.ready()) {
             String brandText = getSharedPreferences("krupas_brand",MODE_PRIVATE).getString("text","TELE TECHNIKA").trim();
@@ -402,7 +408,7 @@ public final class MediaBridgeService extends Service {
         // A generic OEM screen can show an end label while a real call is still active.
         // Do not let weak UI end evidence override a current strong call signal.
         long uiEndAt = VoiceOverlayPolicy.uiEndEvidence(phoneUi.getLong("ended_seen",0),
-                hfpActive, localCall, audioInCall, audioCandidate, gptVoice);
+                hfpActive, localCall, audioInCall, audioCandidate && phoneWindow, gptVoice);
         long hfpEndAt = hfpActive || localCall ? 0L : (hfp==null?0:hfp.endedAt());
         long localEndAt = localCall || hfpActive ? 0L : (phone==null?0:phone.endedAt());
         long endAt = Math.max(uiEndAt, Math.max(hfpEndAt, localEndAt));
@@ -411,13 +417,19 @@ public final class MediaBridgeService extends Service {
         if(endAt>lastQfEnd && endAt<=now){
             lastQfEnd=endAt;
             qf.clear();
+            CallWindowLease.INSTANCE.clear();
         }
         String qfSource=qf.evidence(uptime,gptVoice);
         boolean qfHold=qf.hold(uptime,phoneDisplayed && testPhoneUntil==0,gptVoice);
         diag("qf_call",qf.status(uptime)+" / podtrzymanie="+qfHold);
         callConfirmed |= !qfSource.isEmpty();
-        boolean ongoingCall = callTracker.update(now,callConfirmed,endAt,holdSample,gptVoice,qfHold);
-        if(!ongoingCall && phoneDisplayed)qf.clear();
+        boolean sameWindow=CallWindowLease.INSTANCE.fresh(uptime);
+        boolean ongoingCall = callTracker.update(now,callConfirmed,endAt,holdSample,gptVoice,qfHold,sameWindow);
+        if(!ongoingCall && phoneDisplayed) {
+            qf.clear();
+            CallWindowLease.INSTANCE.clear();
+        }
+        diag("call_window_lease",sameWindow?"TO SAMO OKNO / SWIEZE":"BRAK SWIEZEGO OKNA");
         boolean audioHold = ongoingCall && !callConfirmed && holdSample;
         String evidence = hfpActive ? "HFP" : localCall ? "TELEFONIA" :
                 uiCall ? "OKNO ROZMOWY" : !qfSource.isEmpty()?qfSource : qfHold?"QF PODTRZYMANIE":audioCandidate ? "AUDIO BT" :
@@ -488,8 +500,10 @@ public final class MediaBridgeService extends Service {
             diag("route",testCall?"TELEFON / TEST":
                     "TELEFON / "+(callConfirmed?evidence:"PODTRZYMANIE"));
             if(ble.ready()&&(!phoneDisplayed||!display.equals(lastPhoneText)||
-                    now-lastPhoneSent>=5000)){
+                    now-lastPhoneSent>=2000)){
                 ble.send("PHONE:"+display);
+                diag("phone_tx","PHONE / wyslano do kolejki");
+                traceCall("TX PHONE / "+callTracker.reason());
                 lastPhoneText=display;
                 phoneDisplayed=true;
                 phoneClearPending=false;

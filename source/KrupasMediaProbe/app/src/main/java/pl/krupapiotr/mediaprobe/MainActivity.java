@@ -42,6 +42,10 @@ public final class MainActivity extends Activity {
         addButton(buttons,"Przywróć MEDIA",()->offerMediaRecovery());
         addButton(buttons,"Test FM",()->startBridge(MediaBridgeService.ACTION_TEST_FM));
         addButton(buttons,"Test MP3",()->startBridge(MediaBridgeService.ACTION_TEST_MP3));
+        addButton(buttons,"Test MEDIA",()->new android.app.AlertDialog.Builder(this)
+                .setTitle("Test MEDIA").setMessage("Tylko na postoju. Wysyła polecenie testowe do ESP32.")
+                .setPositiveButton("Uruchom",(d,w)->startBridge(MediaBridgeService.ACTION_TEST_MEDIA))
+                .setNegativeButton("Anuluj",null).show());
         addButton(buttons,"Test telefonu",()->startBridge(MediaBridgeService.ACTION_TEST_PHONE));
         addButton(buttons,"FM: START LOG",()->startBridge(MediaBridgeService.ACTION_FM_TRACE_START));
         addButton(buttons,"FM: ZNACZNIK",()->{
@@ -192,6 +196,9 @@ public final class MainActivity extends Activity {
                 "TELEMETRIA: "+telemetrySummary(d)+"\n"+
                 "MEDIA ASSIST: "+mediaRecoveryStatus()+"\n"+
                 "OSTATNIA TRANSMISJA: "+d.getString("last_tx","BRAK")+"\n"+
+                "POTWIERDZENIE ZAPISU BLE: "+d.getString("last_tx_ack","BRAK")+"\n"+
+                "TEST MEDIA: "+d.getString("media_test","—")+"\n"+
+                "OKNO ROZMOWY: "+d.getString("call_window_lease","—")+"\n"+
                 "ŹRÓDŁO: "+d.getString("route","BRAK")+"\n"+
                 "MP3: "+d.getString("media_status","BRAK")+"\n"+
                 "TELEFON: "+d.getString("phone_status","BRAK")+"\n"+

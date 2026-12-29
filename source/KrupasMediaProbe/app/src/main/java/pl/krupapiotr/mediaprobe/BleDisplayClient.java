@@ -265,7 +265,14 @@ final class BleDisplayClient {
             if(source!=gatt || !ready)return;
             if(writeType==BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)return; // locally paced
             busy=false;
-            if(status==BluetoothGatt.GATT_SUCCESS){if(!queue.isEmpty())queue.pollFirst();sendNext();}
+            if(status==BluetoothGatt.GATT_SUCCESS){
+                if(!queue.isEmpty()){
+                    String sent=queue.pollFirst();
+                    context.getSharedPreferences("krupas_diag",0).edit()
+                        .putString("last_tx_ack",sent.startsWith("PHONE:")&&!sent.equals("PHONE:OFF")?"PHONE (GATT OK)":sent+" (GATT OK)").apply();
+                }
+                sendNext();
+            }
             else fail("BLE WRITE STATUS "+status);
         });}
     };
@@ -274,6 +281,12 @@ final class BleDisplayClient {
     }
     private void pollTelemetry(){
         if(!running||!ready||gatt==null||telemetry==null||readingTelemetry)return;
+        // Android GATT accepts only one operation at a time.
+        if(busy||!queue.isEmpty()){
+            telemetryTask=this::pollTelemetry;
+            h.postDelayed(telemetryTask,300);
+            return;
+        }
         try{
             readingTelemetry=true;
             readStarted=lastTelemetryPoll=SystemClock.elapsedRealtime();
@@ -311,6 +324,7 @@ final class BleDisplayClient {
             .putLong("telemetry_at",now).apply();
         telemetryTask=this::pollTelemetry;
         h.postDelayed(telemetryTask,1000);
+        sendNext();
     }
     private void discover(BluetoothGatt source){
         if(servicesRequested||source!=gatt)return;
@@ -343,7 +357,7 @@ final class BleDisplayClient {
         });
     }
     private void sendNext(){
-        if(!ready||busy||queue.isEmpty()||gatt==null||write==null)return;
+        if(!ready||busy||readingTelemetry||queue.isEmpty()||gatt==null||write==null)return;
         try{
             byte[] bytes=limitUtf8(queue.peekFirst(),Math.min(384,Math.max(20,negotiatedMtu-3)));
             busy=true;lastWrite=SystemClock.elapsedRealtime();

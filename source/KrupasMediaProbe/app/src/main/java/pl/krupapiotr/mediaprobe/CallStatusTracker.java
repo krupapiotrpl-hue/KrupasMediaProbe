@@ -29,6 +29,11 @@ final class CallStatusTracker {
     }
 
     boolean update(long now,boolean confirmed,long endAt,boolean phoneAudio,boolean gptVoice,boolean qfHold) {
+        return update(now,confirmed,endAt,phoneAudio,gptVoice,qfHold,false);
+    }
+
+    boolean update(long now,boolean confirmed,long endAt,boolean phoneAudio,boolean gptVoice,
+                   boolean qfHold,boolean sameWindow) {
         // End events beat cached positive UI samples for the previous call.
         if (active && endAt > began && endAt <= now) {
             active = false;
@@ -50,7 +55,11 @@ final class CallStatusTracker {
             reason = "ROZMOWA POTWIERDZONA";
         } else if (active) {
             final long missingMs = Math.max(0L, now - lastEvidence);
-            if (qfHold && !gptVoice && missingMs<45000L) {
+            if (sameWindow) {
+                // Only an already-confirmed live phone panel may renew the lease.
+                lastEvidence=now;
+                reason="PODTRZYMANIE - TO SAMO OKNO ROZMOWY";
+            } else if (qfHold && !gptVoice && missingMs<45000L) {
                 reason="PODTRZYMANIE - OKNO QF";
             } else if (phoneAudio && !gptVoice) {
                 lastEvidence = now;

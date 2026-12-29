@@ -368,6 +368,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         String activeCallerNumber="";
         int inspectedWindows=0;
         int floatingPanels=0;
+        CallWindowLease.INSTANCE.beginScan();
         StringBuilder seenPackages=new StringBuilder();
         try {
             List<AccessibilityWindowInfo> windows=getWindows();
@@ -386,6 +387,11 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 String title=(android.os.Build.VERSION.SDK_INT>=24 && window.getTitle()!=null)
                         ? window.getTitle().toString() : "";
                 PhoneUiDetector.Result result=readPhoneWindow(pkg,root,null,title,floatingPanel);
+                // Geometry alone may describe an unrelated SystemUI dialog.
+                // Bind only a positively identified live call; renew the same window ID.
+                CallWindowLease.INSTANCE.observe(android.os.SystemClock.elapsedRealtime(),
+                        pkg+":"+window.getId(),result.active,floatingPanel);
+                if(result.ended)CallWindowLease.INSTANCE.clear();
                 if(result.active && !result.callerName.isEmpty()) {
                     String candidateNumber=PhoneUiDetector.firstNumber(result.display);
                     if(activeCallerName.isEmpty() ||
@@ -549,16 +555,18 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 if(n.getContentDescription()!=null)addUnique(visibleSignals,n.getContentDescription().toString());
                 if(n.getViewIdResourceName()!=null)addUnique(visibleSignals,n.getViewIdResourceName());
             }
-            if(n.getText()!=null)addUnique(labels,n.getText().toString());
-            if(n.getContentDescription()!=null)
-                addUnique(labels,n.getContentDescription().toString());
-            if(n.getViewIdResourceName()!=null)addUnique(labels,n.getViewIdResourceName());
+            if(n.isVisibleToUser()) {
+                if(n.getText()!=null)addUnique(labels,n.getText().toString());
+                if(n.getContentDescription()!=null)
+                    addUnique(labels,n.getContentDescription().toString());
+                if(n.getViewIdResourceName()!=null)addUnique(labels,n.getViewIdResourceName());
+            }
             for(int i=0;i<n.getChildCount();i++) {
                 AccessibilityNodeInfo c=n.getChild(i);
                 if(c!=null)nodes.add(c);
             }
         }
-        PhoneUiDetector.Result result=PhoneUiDetector.detect(pkg,labels,floatingPanel);
+        PhoneUiDetector.Result result=PhoneUiDetector.detect(pkg,labels,false);
         QfCallSignal.INSTANCE.observe(android.os.SystemClock.elapsedRealtime(),pkg,
                 visibleSignals,result.active,result.ended);
         return result;
@@ -582,6 +590,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         connected = false;
         serviceConnected = false;
         QfCallSignal.INSTANCE.clear();
+        CallWindowLease.INSTANCE.clear();
         handler.removeCallbacks(sampler);
         unregisterWakeHook();
         AccessHealth.event(this, "ACCESSIBILITY_UNBOUND");
@@ -591,6 +600,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         connected = false;
         serviceConnected = false;
         QfCallSignal.INSTANCE.clear();
+        CallWindowLease.INSTANCE.clear();
         handler.removeCallbacks(sampler);
         unregisterWakeHook();
         AccessHealth.event(this, "ACCESSIBILITY_DESTROYED");
