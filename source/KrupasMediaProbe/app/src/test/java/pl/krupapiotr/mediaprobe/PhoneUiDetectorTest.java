@@ -80,7 +80,7 @@ public class PhoneUiDetectorTest {
     @Test public void k706SystemUiCallMarkersAndPanel() {
         assertTrue(PhoneUiDetector.detect("com.android.systemui",
                 Arrays.asList("Piotr K","wybiera...")).active);
-        assertTrue(PhoneUiDetector.detect("com.android.systemui",
+        assertFalse(PhoneUiDetector.detect("com.android.systemui",
                 Arrays.asList("Piotr K","SystemUI","15:49"),true).active);
         assertFalse(PhoneUiDetector.detect("com.android.systemui",
                 Arrays.asList("Piotr K","SystemUI","15:49"),false).active);
@@ -94,4 +94,39 @@ public class PhoneUiDetectorTest {
         assertTrue(PhoneUiDetector.detect("com.wits.ksw.bt",
                 Arrays.asList("Zakończ połączenie","01:20")).active);
     }
+    @Test public void k706PolaczenieAndNumberWithoutHangupLabel() {
+        for(String pkg:Arrays.asList("com.qf.bluetooth","com.android.systemui")){
+            PhoneUiDetector.Result r=PhoneUiDetector.detect(pkg,
+                    Arrays.asList("Połączenie","+48 501 234 567","com.qf.bluetooth:id/ic_phone"),true);
+            assertTrue(r.active);
+            assertEquals("+48 501 234 567",r.display);
+            assertFalse(r.diagnostic.contains("501 234 567"));
+        }
+    }
+    @Test public void noFalseCallsFromGeometryClockOrBluetoothPairing() {
+        assertFalse(PhoneUiDetector.detect("com.android.systemui",
+                Arrays.asList("Bluetooth połączony","15:49"),true).active);
+        assertFalse(PhoneUiDetector.detect("com.qf.bluetooth",
+                Arrays.asList("Kontakty","501234567"),true).active);
+        assertFalse(PhoneUiDetector.detect("com.android.systemui",
+                Arrays.asList("Połączenie","15:49"),true).active);
+        assertFalse(PhoneUiDetector.detect("com.openai.chatgpt",
+                Arrays.asList("Połączenie","501234567"),false).active);
+        assertFalse(PhoneUiDetector.detect("com.android.systemui",
+                Arrays.asList("Połączenie zakończone","501234567","Połączenie"),true).active);
+    }
+    @Test public void qfResourceIdsProvideCorroboration() {
+        assertTrue(PhoneUiDetector.detect("com.android.systemui",
+                Arrays.asList("501234567","com.android.systemui:id/iv_call_icon"),true).active);
+        assertFalse(PhoneUiDetector.detect("com.android.systemui",
+                Arrays.asList("501234567","com.android.systemui:id/iv_call_icon"),false).active);
+    }
+    @Test public void actualPositiveSignalSurvivesBriefWindowLossButNotHangup() {
+        assertTrue(PhoneUiDetector.freshPositive(4999,1000,0));
+        assertFalse(PhoneUiDetector.freshPositive(5001,1000,0));
+        assertFalse(PhoneUiDetector.freshPositive(2000,1000,1500));
+        assertFalse(PhoneUiDetector.freshPositive(2000,0,0));
+        assertTrue(PhoneUiDetector.freshPositive(3000,2900,1500));
+    }
 }
+

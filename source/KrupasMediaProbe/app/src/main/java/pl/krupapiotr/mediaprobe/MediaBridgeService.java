@@ -367,15 +367,15 @@ public final class MediaBridgeService extends Service {
         boolean hfpActive = hfp != null && hfp.active();
         boolean localCall = phone != null && phone.isActive();
         SharedPreferences phoneUi = getSharedPreferences("krupas_phone_ui",0);
-        long uiSeen = phoneUi.getLong("seen",0);
         long positiveSeen = phoneUi.getLong("active_positive_seen",0);
-        boolean uiCall = (phoneUi.getBoolean("active",false) &&
-                uiSeen>0 && now>=uiSeen && now-uiSeen<=8000) ||
-                (positiveSeen>0 && now>=positiveSeen && now-positiveSeen<=4000);
+        // The OEM popup may be visible only for one scan. Do not invalidate
+        // independent positive UI evidence just because the next scan cannot
+        // see the window; an explicit end still takes precedence.
+        long uiEndedSeen=phoneUi.getLong("ended_seen",0);
+        boolean uiCall = PhoneUiDetector.freshPositive(now,positiveSeen,uiEndedSeen);
         long windowSeen = phoneUi.getLong("window_seen",0);
         boolean phoneWindow = phoneUi.getBoolean("phone_window",false) &&
                 windowSeen>0 && now>=windowSeen && now-windowSeen<=7000;
-        uiCall = uiCall && phoneWindow;
         long hintSeen = phoneUi.getLong("caller_positive_seen",0);
         boolean callerEvidence = hintSeen>0 && now>=hintSeen && now-hintSeen<=4000;
         CallAudioMonitor.Snapshot audio = callAudio==null?null:callAudio.snapshot();
@@ -466,7 +466,7 @@ public final class MediaBridgeService extends Service {
             gptDisplayed=false;lastGptSent=0;
             String phase=CallDisplayPolicy.select(
                     hfpActive, hfpActive?hfp.phase():"",
-                    uiCall, uiCall?phoneUi.getString("phase",""):"",
+                    uiCall, uiCall?phoneUi.getString("positive_phase",""):"",
                     phone!=null&&phone.isRinging(),
                     notificationCall.active,notificationCall.phase);
             String number=PhoneUiDetector.firstNumber(
@@ -801,5 +801,6 @@ public final class MediaBridgeService extends Service {
         }catch(Exception e){diag("receiver_error",e.toString());}
     }
 }
+
 
 

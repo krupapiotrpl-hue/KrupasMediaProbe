@@ -358,11 +358,17 @@ public final class RadioAccessibilityService extends AccessibilityService {
     // A separate, read-only phone UI path for K706 builds that hide HFP broadcasts.
     private void scanPhoneWindows(AccessibilityEvent event) {
         long uptime=android.os.SystemClock.elapsedRealtime();
+        if(event!=null && uptime-lastPhoneScan<150 &&
+                event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                event.getEventType()!=AccessibilityEvent.TYPE_WINDOWS_CHANGED)return;
         if(event!=null && uptime-lastPhoneScan<600 &&
-                event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return;
+                event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                event.getEventType()!=AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+                !PhoneUiDetector.isCandidate(String.valueOf(event.getPackageName())))return;
         lastPhoneScan=uptime;
         PhoneUiDetector.Result detected=null;
         PhoneUiDetector.Result phoneWindowHint=null;
+        PhoneUiDetector.Result explicitEnd=null;
         // Caller names are accepted only from positively detected call windows.
         String activeCallerName="";
         String activeCallerNumber="";
@@ -391,7 +397,10 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 // Bind only a positively identified live call; renew the same window ID.
                 CallWindowLease.INSTANCE.observe(android.os.SystemClock.elapsedRealtime(),
                         pkg+":"+window.getId(),result.active,floatingPanel);
-                if(result.ended)CallWindowLease.INSTANCE.clear();
+                if(result.ended && PhoneUiDetector.isCandidate(pkg)) {
+                    explicitEnd=result;
+                    CallWindowLease.INSTANCE.clear();
+                }
                 if(result.active && !result.callerName.isEmpty()) {
                     String candidateNumber=PhoneUiDetector.firstNumber(result.display);
                     if(activeCallerName.isEmpty() ||
@@ -420,11 +429,16 @@ public final class RadioAccessibilityService extends AccessibilityService {
         }
         if(event!=null && event.getPackageName()!=null) {
             String pkg=event.getPackageName().toString();
-            if(!pkg.startsWith("pl.krupapiotr.") && (detected==null||!detected.active)) {
+            if(!pkg.startsWith("pl.krupapiotr.") && (detected==null||!detected.active||
+                    PhoneUiDetector.firstNumber(detected.display).isEmpty())) {
                 AccessibilityNodeInfo root=getRootInActiveWindow();
                 if(root!=null && root.getPackageName()!=null &&
                         !pkg.equals(root.getPackageName().toString()))root=null;
+                // Source and its parent belong to the emitting window. Only use
+                // the active root as fallback when no source is exposed.
+                if(event.getSource()!=null)root=null;
                 PhoneUiDetector.Result result=readPhoneWindow(pkg,root,event,"",false);
+                if(result.ended && PhoneUiDetector.isCandidate(pkg))explicitEnd=result;
                 if(result.active && !result.callerName.isEmpty() && activeCallerName.isEmpty()) {
                     activeCallerName=result.callerName;
                     activeCallerNumber=PhoneUiDetector.firstNumber(result.display);
@@ -437,6 +451,24 @@ public final class RadioAccessibilityService extends AccessibilityService {
                          !PhoneUiDetector.firstNumber(result.display).isEmpty()))))
                     detected=result;
             }
+        }
+        // Some ROMs expose the vendor active root but omit it from getWindows().
+        if((detected==null || !detected.active) && event==null) {
+            AccessibilityNodeInfo root=getRootInActiveWindow();
+            if(root!=null && root.getPackageName()!=null) {
+                String pkg=root.getPackageName().toString();
+                if(PhoneUiDetector.isCandidate(pkg)) {
+                    PhoneUiDetector.Result result=readPhoneWindow(pkg,root,null,"",false);
+                    if(result.active) {
+                        detected=result;
+                        phoneWindowHint=result;
+                    } else if(result.ended)explicitEnd=result;
+                }
+            }
+        }
+        if(explicitEnd!=null && (detected==null || !detected.active)) {
+            detected=explicitEnd;
+            CallWindowLease.INSTANCE.clear();
         }
         getSharedPreferences("krupas_phone_ui",MODE_PRIVATE).edit()
                 .putString("windows","okna="+inspectedWindows+
@@ -461,6 +493,8 @@ public final class RadioAccessibilityService extends AccessibilityService {
                     .putString("phase",detected.phase)
                     .putLong("seen",System.currentTimeMillis());
             if(detected.active){
+                edit.putString("last_positive_status",detected.diagnostic);
+                edit.putString("positive_phase",detected.phase);
                 edit.putString("display",detected.display);
                 edit.putLong("active_positive_seen",System.currentTimeMillis());
                 String name=detected.callerName;
@@ -478,19 +512,27 @@ public final class RadioAccessibilityService extends AccessibilityService {
                     // A new dialing/ringing phase must not inherit an old name.
                     edit.remove("caller_name").remove("caller_name_seen");
                 }
-            }else {
-                edit.remove("display").remove("caller_name").remove("caller_name_seen");
+            }else if(detected.ended) {
+                edit.remove("display").remove("caller_name").remove("caller_name_seen")
+                        .remove("positive_phase").remove("active_positive_seen");
+                edit.putLong("ended_seen",System.currentTimeMillis());
             }
-            if(detected.ended)edit.putLong("ended_seen",System.currentTimeMillis());
             edit.apply();
         } else {
             getSharedPreferences("krupas_phone_ui",MODE_PRIVATE).edit()
-                    .putBoolean("active",false).remove("display").remove("phase")
-                    .remove("caller_name").remove("caller_name_seen")
+                    .putBoolean("active",false).remove("phase")
                     .putString("status","BRAK OKNA ROZMOWY / okna="+inspectedWindows+
                             " / pakiety="+seenPackages.toString().trim())
                     .putLong("seen",System.currentTimeMillis()).apply();
         }
+        // Preserve the last confirmed sample across a brief window loss, but
+        // remove identity data from preferences once the grace has expired.
+        android.content.SharedPreferences prefs=getSharedPreferences("krupas_phone_ui",MODE_PRIVATE);
+        long positive=prefs.getLong("active_positive_seen",0);
+        long now=System.currentTimeMillis();
+        if(positive<=0 || now<positive || now-positive>4000L)
+            prefs.edit().remove("display").remove("positive_phase").remove("caller_name")
+                    .remove("caller_name_seen").apply();
         // Phone status is independent from media-session status.
     }
 
@@ -555,7 +597,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 if(n.getContentDescription()!=null)addUnique(visibleSignals,n.getContentDescription().toString());
                 if(n.getViewIdResourceName()!=null)addUnique(visibleSignals,n.getViewIdResourceName());
             }
-            if(n.isVisibleToUser()) {
+            if(n.isVisibleToUser() && pkg.contentEquals(String.valueOf(n.getPackageName()))) {
                 if(n.getText()!=null)addUnique(labels,n.getText().toString());
                 if(n.getContentDescription()!=null)
                     addUnique(labels,n.getContentDescription().toString());
@@ -566,7 +608,13 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 if(c!=null)nodes.add(c);
             }
         }
-        PhoneUiDetector.Result result=PhoneUiDetector.detect(pkg,labels,false);
+        PhoneUiDetector.Result result=PhoneUiDetector.detect(pkg,labels,floatingPanel);
+        if(result.active || result.ended || (PhoneUiDetector.isCandidate(pkg) &&
+                !result.callerHint.isEmpty())) {
+            // Diagnostics are boolean markers and package name; never a phone number.
+            getSharedPreferences("krupas_phone_ui",MODE_PRIVATE).edit()
+                    .putString("last_candidate_status",result.diagnostic).apply();
+        }
         QfCallSignal.INSTANCE.observe(android.os.SystemClock.elapsedRealtime(),pkg,
                 visibleSignals,result.active,result.ended);
         return result;
@@ -607,4 +655,5 @@ public final class RadioAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 }
+
 

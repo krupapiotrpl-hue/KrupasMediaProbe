@@ -207,10 +207,12 @@ public final class MainActivity extends Activity {
                 "AUDIO ROZMOWY: "+d.getString("audio_status","BRAK") +"\n"+
                 "QF OEM BLUETOOTH: "+d.getString("qf_oem_status","BRAK ODCZYTU") +"\n"+
 
-                "QF ROZMOWA: "+d.getString("qf_call","—")+"\\n"+
-                "GPT VOICE: "+d.getString("gpt_voice","—")+"\\n"+
+                "QF ROZMOWA: "+d.getString("qf_call","—")+"\n"+
+                "GPT VOICE: "+d.getString("gpt_voice","—")+"\n"+
                 "DECYZJA T|: "+d.getString("call_decision","BRAK ODCZYTU") +"\n"+
                 "TELEFON OKNO K706: "+getSharedPreferences("krupas_phone_ui",0).getString("status","BRAK ODCZYTU")+"\n"+
+                "OSTATNIE POTWIERDZONE OKNO: "+getSharedPreferences("krupas_phone_ui",0).getString("last_positive_status","BRAK")+"\n"+
+                "OSTATNI KANDYDAT OKNA: "+getSharedPreferences("krupas_phone_ui",0).getString("last_candidate_status","BRAK")+"\n"+
                 "TELEFON OKNA / PANEL: "+getSharedPreferences("krupas_phone_ui",0).getString("windows","BRAK ODCZYTU")+"\n"+
                 "TEST TELEFONU: "+d.getString("phone_test","—")+"\n"+
                 "HISTORIA DECYZJI TELEFONU:\n"+d.getString("call_trace","brak")+"\n"+
@@ -251,5 +253,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){h.removeCallbacks(tick);super.onDestroy();}
 }
+
 
 

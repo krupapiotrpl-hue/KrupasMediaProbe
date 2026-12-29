@@ -71,10 +71,12 @@ final class PhoneUiDetector {
     // A floating SystemUI phone panel on K706 can contain only icon buttons:
     // the OEM doesn't always expose its "wybiera..." text to Accessibility.
     static Result detect(String pkg,List<String> labels,boolean floatingPhonePanel) {
-        if(pkg==null || pkg.trim().isEmpty() || pkg.startsWith("pl.krupapiotr."))
+        if(pkg==null || pkg.trim().isEmpty() || pkg.startsWith("pl.krupapiotr.") ||
+                "com.openai.chatgpt".equalsIgnoreCase(pkg))
             return new Result(false,"","POMINIETE OKNO APLIKACJI",pkg,"",false,false,"","");
         final boolean knownPhonePackage=isCandidate(pkg);
         boolean end=false,accept=false,reject=false,outgoing=false,ringing=false,timer=false,ended=false;
+        boolean connectionLabel=false, phoneControl=false, activeCallMarker=false;
         String number=""; int count=0;
         if(labels!=null) for(String original:labels) {
             if(original==null)continue;
@@ -97,6 +99,18 @@ final class PhoneUiDetector {
                     "nawiazywanie polaczenia","正在呼叫","拨号中"))outgoing=true;
             if(any(t,"incoming call","przychodzące","przychodzace"))ringing=true;
             if(s.matches("[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?"))timer=true;
+            // Match concrete call UI labels rather than the generic Bluetooth
+            // "connected" or a clock in the K706 status bar.
+            if(t.matches("(?:połączenie|polaczenie|rozmowa|call|in call|in-call|call in progress|trwa rozmowa|połączenie telefoniczne|polaczenie telefoniczne)(?:\\s*[:：])?") ||
+                    t.matches("(?:(?:połączenie|polaczenie|rozmowa|call)\\s*[:：]\\s*\\+?[0-9][0-9 ()-]{5,22}[0-9])"))
+                connectionLabel=true;
+            String id=t.contains(":id/")?t.substring(t.lastIndexOf(":id/")+4):"";
+            if(id.matches("(?:btn_|iv_|img_|ic_|icon_|tv_|ll_|layout_|rl_|view_|bt_)*(?:call_hangup|hang_up|hangup|call_end|end_call|call_answer|answer_call|call_accept|accept_call|call_reject|reject_call|call_dial|dial_call|call_mute|call_speaker|call_keypad|phone_hangup|phone_answer|phone_reject|phone_call_icon|call_icon|icon_phone|phone_icon|phone_receiver|call_receiver|phone|call)"))
+                phoneControl=true;
+            if(id.matches("(?:btn_|iv_|img_|ic_|icon_|tv_|ll_|layout_|rl_|view_|bt_)*(?:ongoing_call|ongoing_call_chip|incall_float|float_call|call_float|return_to_call|in_call_chip|call_duration|call_timer|incall_timer|call_connected|call_status|call_state|call_number|callee_number|caller_number)"))
+                activeCallMarker=true;
+            if(any(t,"powrót do rozmowy","wróć do rozmowy","return to call","ongoing call","trwa rozmowa"))
+                activeCallMarker=true;
             if (number.isEmpty()) number = firstNumber(s);
         }
         String contactName=firstName(labels==null?null:labels.toArray(new String[0]));
@@ -109,25 +123,41 @@ final class PhoneUiDetector {
         if(!knownPhonePackage)
             active=!ended&&((end&&(!number.isEmpty()||(timer&&(outgoing||ringing)))) ||
                     (accept&&reject&&ringing) || (outgoing&&!number.isEmpty()));
+        // A QF/SystemUI panel may contain only a telephone number, the
+        // literal "Połączenie" and an unlabeled green handset. Geometry is
+        // corroboration, NEVER independent evidence. A plain number, clock,
+        // BT pairing screen, or arbitrary popup must not open the overlay.
+        boolean vendorContext=knownPhonePackage &&
+                !"com.android.dialer".equalsIgnoreCase(pkg);
+        boolean hasNumber=!number.isEmpty();
+        boolean qfPanelConfirmed=(vendorContext || floatingPhonePanel) && hasNumber &&
+                (connectionLabel || phoneControl && (floatingPhonePanel || activeCallMarker) ||
+                 activeCallMarker && (floatingPhonePanel || timer));
+        boolean concreteActiveMarker=vendorContext && activeCallMarker &&
+                (connectionLabel || phoneControl) && (hasNumber || timer || floatingPhonePanel);
+        active=!ended && (active || qfPanelConfirmed || concreteActiveMarker);
+        // Existing callers outside the service may supply geometry; never let
+        // geometry alone prove a call, even when the status bar has a clock.
         if("com.android.systemui".equalsIgnoreCase(pkg))
-            active=!ended&&((end&&(timer||!number.isEmpty()||outgoing||ringing)) ||
-                    (accept&&reject&&ringing) ||
-                    // K706 presents an OEM floating outgoing-call panel in SystemUI.
-                    // The observed panel exposes "wybiera..." but no hang-up label
-                    // to Accessibility. Require a populated window, not a lone event.
-                    outgoing || floatingPhonePanel);
+            active=!ended&&((end&&(timer||hasNumber||outgoing||ringing)) ||
+                    (accept&&reject&&ringing) || outgoing || qfPanelConfirmed || concreteActiveMarker);
         // Report markers, never raw numbers, in the copyable diagnostic log.
         String diagnostic=(active?"ROZMOWA WYKRYTA":"BRAK POTWIERDZONEJ ROZMOWY")+
                 " / pkg="+pkg+" / znany="+knownPhonePackage+" / elementy="+count+" / koniec="+end+
                 " / odbierz="+accept+" / odrzuc="+reject+" / czas="+timer+
                 " / numer="+(!number.isEmpty())+" / wybiera="+outgoing+
-                " / panel="+floatingPhonePanel+" / koniec="+ended;
+                " / panel="+floatingPhonePanel+" / label="+connectionLabel+
+                " / kontrolka="+phoneControl+" / znacznik="+activeCallMarker+" / koniec="+ended;
         return new Result(active,active?(number.isEmpty()?
                         (contactName.isEmpty()?"ROZMOWA":contactName):number):"",diagnostic,pkg,
                 (knownPhonePackage || active) ? number : "",
                 (knownPhonePackage && !"com.android.systemui".equalsIgnoreCase(pkg)) || active,ended,
                 active ? CallDisplayPolicy.fromUi(outgoing,ringing) : "",
                 active ? contactName : "");
+    }
+
+    static boolean freshPositive(long now,long seen,long ended) {
+        return seen>0 && seen>ended && now>=seen && now-seen<=4000L;
     }
 
     private static boolean any(String s,String... parts) {
@@ -145,3 +175,4 @@ final class PhoneUiDetector {
         }
     }
 }
+
