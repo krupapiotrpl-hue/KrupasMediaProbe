@@ -9,6 +9,9 @@ package pl.krupapiotr.mediaprobe;
  */
 final class CallStatusTracker {
     static final long EVIDENCE_GRACE_MS = 8_000L;
+    // K706 reports the same generic communication audio for a hidden OEM
+    // phone call and GPT Voice. Without a fresh phone signal, never latch T|.
+    static final long SHARED_AUDIO_GRACE_MS = 45_000L;
 
     private boolean active;
     private long began;
@@ -17,6 +20,15 @@ final class CallStatusTracker {
     private String reason = "BRAK POTWIERDZONEJ ROZMOWY";
 
     boolean update(long now, boolean confirmed, long endAt) {
+        return update(now, confirmed, endAt, false, false);
+    }
+
+    boolean update(long now, boolean confirmed, long endAt,
+                   boolean phoneAudio, boolean gptVoice) {
+        return update(now,confirmed,endAt,phoneAudio,gptVoice,false);
+    }
+
+    boolean update(long now,boolean confirmed,long endAt,boolean phoneAudio,boolean gptVoice,boolean qfHold) {
         // End events beat cached positive UI samples for the previous call.
         if (active && endAt > began && endAt <= now) {
             active = false;
@@ -38,9 +50,20 @@ final class CallStatusTracker {
             reason = "ROZMOWA POTWIERDZONA";
         } else if (active) {
             final long missingMs = Math.max(0L, now - lastEvidence);
-            if (missingMs >= EVIDENCE_GRACE_MS) {
+            if (qfHold && !gptVoice && missingMs<45000L) {
+                reason="PODTRZYMANIE - OKNO QF";
+            } else if (phoneAudio && !gptVoice) {
+                lastEvidence = now;
+                reason = "PODTRZYMANIE - AUDIO ROZMOWY";
+            } else if (phoneAudio && missingMs < SHARED_AUDIO_GRACE_MS) {
+                // Shared voice audio may hold an existing call, not open one,
+                // or restart this deadline on every audio sample.
+                reason = "PODTRZYMANIE - WSPOLNE AUDIO GPT/BT";
+            } else if (missingMs >= EVIDENCE_GRACE_MS) {
                 active = false;
-                reason = "WYGASZONO - BRAK POTWIERDZENIA PRZEZ 8 S";
+                reason = phoneAudio && gptVoice ?
+                        "WYGASZONO - BRAK POTWIERDZENIA TELEFONU PRZEZ 45 S" :
+                        "WYGASZONO - BRAK POTWIERDZENIA PRZEZ 8 S";
             } else {
                 reason = "PODTRZYMANIE - BRAK NOWEGO SYGNALU";
             }
@@ -48,10 +71,6 @@ final class CallStatusTracker {
             reason = "BRAK POTWIERDZONEJ ROZMOWY";
         }
         return active;
-    }
-
-    boolean holdByAudio(boolean sco, boolean voice, boolean gpt) {
-        return active && !gpt && (sco || voice);
     }
 
     String reason() { return reason; }

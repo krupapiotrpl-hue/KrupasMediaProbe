@@ -74,6 +74,7 @@ public final class MediaBridgeService extends Service {
     private final CallStatusTracker callTracker = new CallStatusTracker();
     private final CallIdentityCache callIdentity = new CallIdentityCache();
     private boolean phoneDisplayed;
+    private long lastQfEnd;
     private String lastCallTrace = "";
     // ESP may still show the previous T| overlay after a BLE/service restart.
     private boolean phoneClearPending = true;
@@ -379,9 +380,10 @@ public final class MediaBridgeService extends Service {
         // Phone and GPT evidence are independent of FM/UI metadata freshness.
         // A real HFP/phone call takes precedence over a lingering GPT notification.
         boolean gptVoice = MediaProbeNotificationService.activeGptVoice();
+        boolean audioInCall = audio != null &&
+                audio.mode == android.media.AudioManager.MODE_IN_CALL;
         boolean callConfirmed = VoiceOverlayPolicy.phoneEvidence(localCall, uiCall,
-                hfpActive, notificationCall.active, audioCandidate, gptVoice,
-                phoneWindow, audio!=null && audio.mode==android.media.AudioManager.MODE_IN_CALL);
+                hfpActive, notificationCall.active, audioCandidate, gptVoice, audioInCall);
         diag("gpt_voice",gptVoice?"WYKRYTO ROZMOWE CHATGPT":"NIEAKTYWNE");
         if (ble.ready()) {
             String brandText = getSharedPreferences("krupas_brand",MODE_PRIVATE).getString("text","TELE TECHNIKA").trim();
@@ -399,15 +401,26 @@ public final class MediaBridgeService extends Service {
         // End signals are explicit: HFP TERMINATED, telephony IDLE transition or UI ended.
         // A generic OEM screen can show an end label while a real call is still active.
         // Do not let weak UI end evidence override a current strong call signal.
-        long uiEndAt = (hfpActive || localCall || audioCandidate) ? 0L : phoneUi.getLong("ended_seen",0);
+        long uiEndAt = VoiceOverlayPolicy.uiEndEvidence(phoneUi.getLong("ended_seen",0),
+                hfpActive, localCall, audioInCall, audioCandidate, gptVoice);
         long hfpEndAt = hfpActive || localCall ? 0L : (hfp==null?0:hfp.endedAt());
         long localEndAt = localCall || hfpActive ? 0L : (phone==null?0:phone.endedAt());
         long endAt = Math.max(uiEndAt, Math.max(hfpEndAt, localEndAt));
-        boolean audioHold = audio != null && callTracker.holdByAudio(
-                audio.sco, audio.voicePlayback, gptVoice);
-        boolean ongoingCall = callTracker.update(now,callConfirmed || audioHold,endAt);
+        boolean holdSample = audioCandidate && (audio.sco || audio.voicePlayback);
+        QfCallSignal qf=QfCallSignal.INSTANCE;
+        if(endAt>lastQfEnd && endAt<=now){
+            lastQfEnd=endAt;
+            qf.clear();
+        }
+        String qfSource=qf.evidence(uptime,gptVoice);
+        boolean qfHold=qf.hold(uptime,phoneDisplayed && testPhoneUntil==0,gptVoice);
+        diag("qf_call",qf.status(uptime)+" / podtrzymanie="+qfHold);
+        callConfirmed |= !qfSource.isEmpty();
+        boolean ongoingCall = callTracker.update(now,callConfirmed,endAt,holdSample,gptVoice,qfHold);
+        if(!ongoingCall && phoneDisplayed)qf.clear();
+        boolean audioHold = ongoingCall && !callConfirmed && holdSample;
         String evidence = hfpActive ? "HFP" : localCall ? "TELEFONIA" :
-                uiCall ? "OKNO ROZMOWY" : audioCandidate ? "AUDIO BT" :
+                uiCall ? "OKNO ROZMOWY" : !qfSource.isEmpty()?qfSource : qfHold?"QF PODTRZYMANIE":audioCandidate ? "AUDIO BT" :
                 notificationCall.active ? "POWIADOMIENIE ROZMOWY" : audioHold ? "AUDIO PODTRZYMANIE" : "BRAK";
         diag("audio_status",(audio==null?"NIEDOSTEPNE":audio.status())+
                 " / oknoBT="+phoneWindow+" / probka="+audioCandidate+
@@ -422,7 +435,7 @@ public final class MediaBridgeService extends Service {
         // the tracker grace timeout) clears it before another call may start.
         traceCall("HFP="+hfpActive+" TEL="+localCall+" UI="+uiCall+" WINDOW="+phoneWindow+
                 " AUDIO="+audioCandidate+" NOTIF="+notificationCall.active+" BLE="+ble.ready()+
-                " AUDIO_HOLD="+audioHold+" END="+endAt+" STATE="+ongoingCall+" "+callTracker.reason()+
+                " QF="+qfSource+" QF_HOLD="+qfHold+" AUDIO_HOLD="+audioHold+" END="+endAt+" STATE="+ongoingCall+" "+callTracker.reason()+
                 " "+(audio==null?"NO_AUDIO":audio.status()));
         if(!ongoingCall) callIdentity.clear();
         if(ongoingCall)testPhoneUntil=0;

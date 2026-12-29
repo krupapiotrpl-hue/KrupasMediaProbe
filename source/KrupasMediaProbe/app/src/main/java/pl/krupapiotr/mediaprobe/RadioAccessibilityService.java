@@ -520,6 +520,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo root,AccessibilityEvent event,
             String title,boolean floatingPanel) {
         List<String> labels=new ArrayList<>();
+        List<String> visibleSignals=new ArrayList<>();
         if(title!=null && !title.isEmpty())addUnique(labels,title);
         if(event!=null) {
             if(event.getText()!=null)for(CharSequence s:event.getText())
@@ -542,6 +543,12 @@ public final class RadioAccessibilityService extends AccessibilityService {
         int inspected=0;
         while(!nodes.isEmpty() && inspected++<280) {
             AccessibilityNodeInfo n=nodes.removeFirst();
+            if(n.isVisibleToUser() && pkg.contentEquals(String.valueOf(n.getPackageName())) &&
+                    ("com.qf.bluetooth".equals(pkg)||"com.android.systemui".equals(pkg))){
+                if(n.getText()!=null)addUnique(visibleSignals,n.getText().toString());
+                if(n.getContentDescription()!=null)addUnique(visibleSignals,n.getContentDescription().toString());
+                if(n.getViewIdResourceName()!=null)addUnique(visibleSignals,n.getViewIdResourceName());
+            }
             if(n.getText()!=null)addUnique(labels,n.getText().toString());
             if(n.getContentDescription()!=null)
                 addUnique(labels,n.getContentDescription().toString());
@@ -551,7 +558,10 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 if(c!=null)nodes.add(c);
             }
         }
-        return PhoneUiDetector.detect(pkg,labels,floatingPanel);
+        PhoneUiDetector.Result result=PhoneUiDetector.detect(pkg,labels,floatingPanel);
+        QfCallSignal.INSTANCE.observe(android.os.SystemClock.elapsedRealtime(),pkg,
+                visibleSignals,result.active,result.ended);
+        return result;
     }
 
     private static void addRadioLabel(List<String> out, boolean radio, String text) {
@@ -571,6 +581,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
     @Override public boolean onUnbind(android.content.Intent intent) {
         connected = false;
         serviceConnected = false;
+        QfCallSignal.INSTANCE.clear();
         handler.removeCallbacks(sampler);
         unregisterWakeHook();
         AccessHealth.event(this, "ACCESSIBILITY_UNBOUND");
@@ -579,6 +590,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
     @Override public void onDestroy() {
         connected = false;
         serviceConnected = false;
+        QfCallSignal.INSTANCE.clear();
         handler.removeCallbacks(sampler);
         unregisterWakeHook();
         AccessHealth.event(this, "ACCESSIBILITY_DESTROYED");
