@@ -30,6 +30,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KMP-1.3.64-CALL-HOLD-DEBUG.apk
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 KMP-1.3.64-CALL-HOLD-UNSIGNED.apk
           sha256sum KMP-1.3.64*.apk > SHA256SUMS.txt
+          echo KMP_UNSIGNED_B64_BEGIN
+          base64 -w 76 KMP-1.3.64-CALL-HOLD-UNSIGNED.apk
+          echo KMP_UNSIGNED_B64_END
       - uses: actions/upload-artifact@v4
         with:
           name: KMP-1.3.64-CALL-HOLD-TEST
