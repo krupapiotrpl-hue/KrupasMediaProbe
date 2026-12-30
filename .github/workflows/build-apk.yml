@@ -1,7 +1,7 @@
-name: KRUPAS Media Pro 1.3.65 QF CALL UI TEST
+name: KRUPAS Media Pro 1.3.66 COOLANT TEST
 on:
   push:
-    branches: ['fix/kmp-1365-qf-call-ui-20261229']
+    branches: ['fix/kmp-1366-coolant-freshness-20261230']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,20 +25,20 @@ jobs:
         run: gradle -p source/KrupasMediaProbe testDebugUnitTest assembleDebug assembleRelease --no-daemon --console=plain --stacktrace
       - name: Verify test APK and export unsigned aligned release for private signing
         run: |
-          cp source/KrupasMediaProbe/app/build/outputs/apk/debug/app-debug.apk KMP-1.3.65-QF-CALL-UI-DEBUG.apk
-          cp source/KrupasMediaProbe/app/build/outputs/apk/release/app-release-unsigned.apk KMP-1.3.65-QF-CALL-UI-UNSIGNED.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KMP-1.3.65-QF-CALL-UI-DEBUG.apk
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 KMP-1.3.65-QF-CALL-UI-UNSIGNED.apk
-          sha256sum KMP-1.3.65*.apk > SHA256SUMS.txt
+          cp source/KrupasMediaProbe/app/build/outputs/apk/debug/app-debug.apk KMP-1.3.66-COOLANT-DEBUG.apk
+          cp source/KrupasMediaProbe/app/build/outputs/apk/release/app-release-unsigned.apk KMP-1.3.66-COOLANT-UNSIGNED.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KMP-1.3.66-COOLANT-DEBUG.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 KMP-1.3.66-COOLANT-UNSIGNED.apk
+          sha256sum KMP-1.3.66*.apk > SHA256SUMS.txt
           echo KMP_UNSIGNED_B64_BEGIN
-          base64 -w 76 KMP-1.3.65-QF-CALL-UI-UNSIGNED.apk
+          base64 -w 76 KMP-1.3.66-COOLANT-UNSIGNED.apk
           echo KMP_UNSIGNED_B64_END
       - uses: actions/upload-artifact@v4
         with:
-          name: KMP-1.3.65-QF-CALL-UI-TEST
+          name: KMP-1.3.66-COOLANT-TEST
           path: |
-            KMP-1.3.65-QF-CALL-UI-DEBUG.apk
-            KMP-1.3.65-QF-CALL-UI-UNSIGNED.apk
+            KMP-1.3.66-COOLANT-DEBUG.apk
+            KMP-1.3.66-COOLANT-UNSIGNED.apk
             SHA256SUMS.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

@@ -220,36 +220,33 @@ final class BleDisplayClient {
             if(source!=gatt||!running)return;
             if(status!=BluetoothGatt.GATT_SUCCESS){fail("DISCOVERY "+status);return;}
             BluetoothGattService ts=source.getService(TELEMETRY_SERVICE);
-            if(ts!=null){
-                telemetry=ts.getCharacteristic(TELEMETRY_CHAR);
-                if(telemetry==null || (telemetry.getProperties() & BluetoothGattCharacteristic.PROPERTY_READ)==0){
-                    fail("TELEMETRY - BRAK CHAR READ");return;
-                }
-                if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
-                rememberPeer();
-                failures=0;scanFailures=0;ready=true;busy=false;write=null;queue.clear();
-                context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_mode","READ ONLY").apply();
-                log("BLE OK ZAFIRA-TELEMETRY / READ ONLY");
-                pollTelemetry();
-                return; // No display writes or ready callback in diagnostic mode.
+            BluetoothGattService ds=source.getService(SERVICE);
+            telemetry=ts==null?null:ts.getCharacteristic(TELEMETRY_CHAR);
+            // Some firmware exposes the read characteristic inside the display service.
+            if(telemetry==null && ds!=null)telemetry=ds.getCharacteristic(TELEMETRY_CHAR);
+            if(telemetry!=null && (telemetry.getProperties() & BluetoothGattCharacteristic.PROPERTY_READ)==0)telemetry=null;
+            write=ds==null?null:ds.getCharacteristic(CHAR);
+            if(write!=null){
+                int properties=write.getProperties();
+                if((properties & BluetoothGattCharacteristic.PROPERTY_WRITE)!=0)
+                    writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+                else if((properties & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0)
+                    writeType=BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
+                else write=null;
             }
-            BluetoothGattService s=source.getService(SERVICE);
-            write=s==null?null:s.getCharacteristic(CHAR);
-            if(write==null){fail("BRAK CHAR WRITE - SPRAWDŹ UUID ESP");return;}
-            int properties=write.getProperties();
-            // Prefer confirmed GATT writes if the ESP exposes both capabilities.
-            if((properties & BluetoothGattCharacteristic.PROPERTY_WRITE)!=0)
-                writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
-            else if((properties & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0)
-                writeType=BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
-            else {fail("CHAR ESP NIE OBSŁUGUJE WRITE (PROP="+properties+")");return;}
+            if(write==null && telemetry==null){fail("BRAK USŁUGI DISPLAY / TELEMETRII");return;}
             if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
             rememberPeer();
             failures=0;scanFailures=0;ready=true;busy=false;
-            context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_mode","DISPLAY / BRAK USŁUGI TELEMETRII").apply();
-            queue.clear(); // Never replay previous BLE session on reconnection.
-            log("BLE OK ZAFIRA-DISPLAY / WRITE="+(writeType==1?"NO_RESPONSE":"DEFAULT"));
-            notifyReady.run();
+            queue.clear();
+            lastTelemetryPoll=0L;
+            String mode=write==null?"READ ONLY":telemetry==null?"DISPLAY / BRAK USŁUGI TELEMETRII":"DISPLAY + TELEMETRIA";
+            context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_mode",mode).apply();
+            if(write!=null){
+                log("BLE OK ZAFIRA-DISPLAY / WRITE="+(writeType==1?"NO_RESPONSE":"DEFAULT"));
+                notifyReady.run();
+            }else log("BLE OK ZAFIRA-TELEMETRY / READ ONLY");
+            if(telemetry!=null)pollTelemetry();
             sendNext();
         });}
         @Override public void onCharacteristicRead(BluetoothGatt source,BluetoothGattCharacteristic ch,int status){
@@ -282,7 +279,7 @@ final class BleDisplayClient {
     private void pollTelemetry(){
         if(!running||!ready||gatt==null||telemetry==null||readingTelemetry)return;
         // Android GATT accepts only one operation at a time.
-        if(busy||!queue.isEmpty()){
+        if(busy){
             telemetryTask=this::pollTelemetry;
             h.postDelayed(telemetryTask,300);
             return;
@@ -301,7 +298,12 @@ final class BleDisplayClient {
         readingTelemetry=false;
         if(telemetryTimeout!=null)h.removeCallbacks(telemetryTimeout);
         telemetryTimeout=null;
-        if(status!=BluetoothGatt.GATT_SUCCESS||value==null){fail("TELEMETRY GATT "+status);return;}
+        if(status!=BluetoothGatt.GATT_SUCCESS||value==null){
+            if(write==null){fail("TELEMETRY GATT "+status);return;}
+            context.getSharedPreferences("krupas_diag",0).edit().remove("telemetry_at").remove("media_off_since").apply();
+            offSince=-1L;previousTelemetryAt=-1L;
+            telemetryTask=this::pollTelemetry;h.postDelayed(telemetryTask,1000);sendNext();return;
+        }
         String raw=new String(value,StandardCharsets.US_ASCII).trim();
         java.util.regex.Matcher m=TELEMETRY_FORMAT.matcher(raw);
         String media="U",temp="--";int quality=0;
@@ -358,6 +360,11 @@ final class BleDisplayClient {
     }
     private void sendNext(){
         if(!ready||busy||readingTelemetry||queue.isEmpty()||gatt==null||write==null)return;
+        // Give a due telemetry read one GATT slot between media writes.
+        if(telemetry!=null && SystemClock.elapsedRealtime()-lastTelemetryPoll>=1000L){
+            if(telemetryTask!=null)h.removeCallbacks(telemetryTask);
+            pollTelemetry();return;
+        }
         try{
             byte[] bytes=limitUtf8(queue.peekFirst(),Math.min(384,Math.max(20,negotiatedMtu-3)));
             busy=true;lastWrite=SystemClock.elapsedRealtime();

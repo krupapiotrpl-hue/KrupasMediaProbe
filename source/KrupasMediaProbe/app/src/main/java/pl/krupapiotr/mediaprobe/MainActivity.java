@@ -177,11 +177,11 @@ public final class MainActivity extends Activity {
     private String telemetrySummary(android.content.SharedPreferences d){
         long at=d.getLong("telemetry_at",-1L);
         long age=android.os.SystemClock.elapsedRealtime()-at;
-        if(at<0L||age<0L||age>5000L)return "brak świeżej telemetrii";
+        if(at<0L||age<0L||age>5000L)return "PŁYN: -- °C / brak świeżej telemetrii";
         String m=d.getString("telemetry_media","U");
         String media="1".equals(m)?"ON (bit B5.1)":"0".equals(m)?"OFF (bit B5.1)":"S".equals(m)?"nieaktualne":"nieznane";
         int q=d.getInt("telemetry_quality",0);
-        String t=q==0?"—":d.getString("telemetry_temp","--")+" °C"+(q==2?" (nieaktualne)":"");
+        String t=CoolantFreshness.display(q, age, d.getString("telemetry_temp","--"));
         return "MEDIA: "+media+" / PŁYN: "+t+"\nESP: "+d.getString("telemetry_raw","—");
     }
     private void refresh(){
