@@ -10,8 +10,8 @@ android {
         applicationId 'pl.krupapiotr.mediaprobe'
         minSdk 23
         targetSdk 30
-        versionCode 1366
-        versionName '1.3.66-COOLANT-TEST'
+        versionCode 1367
+        versionName '1.3.67-TELEMETRY-RECOVERY'
     }
 
     // Private sideload on K706 legacy BLE; this project is not a Play release.

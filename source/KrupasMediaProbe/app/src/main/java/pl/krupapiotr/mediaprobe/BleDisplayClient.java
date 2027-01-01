@@ -34,7 +34,11 @@ final class BleDisplayClient {
     private static final UUID TELEMETRY_CHAR=UUID.fromString("6fbd0003-7c40-4a16-93c5-6c0c70696f74");
     private BluetoothGattCharacteristic telemetry;
     private Runnable telemetryTask, telemetryTimeout;
-    private boolean readingTelemetry;
+    private boolean readingTelemetry, rediscoveringTelemetry;
+    private long nextTelemetryRecoveryAt, lastRecoveryReconnect=-120000L;
+    private int telemetryRecoveryAttempts, telemetryReadErrors, telemetryFrames, consecutiveReadErrors;
+    private boolean forceScan;
+    private Runnable rediscoveryTimeout;
     private long offSince=-1L, previousTelemetryAt=-1L;
     private static final java.util.regex.Pattern TELEMETRY_FORMAT=java.util.regex.Pattern.compile("M=([01US]);T=(--|-?[0-9]{1,3});Q=([012])");
     private static final UUID SERVICE=UUID.fromString("6fbd0001-7c40-4a16-93c5-6c0c70696f74");
@@ -72,7 +76,16 @@ final class BleDisplayClient {
         return has(Manifest.permission.ACCESS_FINE_LOCATION);
     }
     private void log(String s){status=s;context.getSharedPreferences("krupas_diag",0).edit().putString("ble",s).apply();}
-    void start(){ if(running)return; running=true; failures=0; attempt(); }
+    void start(){
+        if(running)return;
+        running=true;failures=0;
+        telemetryRecoveryAttempts=telemetryReadErrors=telemetryFrames=consecutiveReadErrors=0;
+        context.getSharedPreferences("krupas_diag",0).edit().putInt("telemetry_recovery_count",0)
+            .putInt("telemetry_read_errors",0).putInt("telemetry_frames",0)
+            .putString("telemetry_recovery","START").putString("telemetry_read_result","OCZEKIWANIE")
+            .remove("telemetry_gatt").apply();
+        attempt();
+    }
     // Wake/manual start share the same recovery path. Never interrupt a healthy link.
     void resume(){
         if(!running){start();return;}
@@ -122,7 +135,8 @@ final class BleDisplayClient {
         try{
             // Try a previously verified peer first, but never loop on a stale/random MAC.
             String address=context.getSharedPreferences("krupas_config",0).getString("verified_ble_peer", "");
-            cachedAttempt=BleRecoveryPolicy.useCached(failures, BluetoothAdapter.checkBluetoothAddress(address));
+            cachedAttempt=!forceScan && BleRecoveryPolicy.useCached(failures, BluetoothAdapter.checkBluetoothAddress(address));
+            forceScan=false;
             if(cachedAttempt){
                 log("BLE ZAPAMIĘTANY PEER");
                 connect(adapter.getRemoteDevice(address));
@@ -218,7 +232,19 @@ final class BleDisplayClient {
         });}
         @Override public void onServicesDiscovered(BluetoothGatt source,int status){h.post(()->{
             if(source!=gatt||!running)return;
-            if(status!=BluetoothGatt.GATT_SUCCESS){fail("DISCOVERY "+status);return;}
+            boolean wasRecovery=rediscoveringTelemetry;
+            rediscoveringTelemetry=false;
+            if(rediscoveryTimeout!=null)h.removeCallbacks(rediscoveryTimeout);
+            rediscoveryTimeout=null;
+            if(status!=BluetoothGatt.GATT_SUCCESS){
+                if(wasRecovery && ready && write!=null){
+                    recoveryEvent("DISCOVERY ERROR "+status);
+                    nextTelemetryRecoveryAt=SystemClock.elapsedRealtime()+TelemetryRecoveryPolicy.RETRY_MS;
+                    sendNext();return;
+                }
+                fail("DISCOVERY "+status);return;
+            }
+            recordGattServices(source);
             BluetoothGattService ts=source.getService(TELEMETRY_SERVICE);
             BluetoothGattService ds=source.getService(SERVICE);
             telemetry=ts==null?null:ts.getCharacteristic(TELEMETRY_CHAR);
@@ -235,16 +261,18 @@ final class BleDisplayClient {
                 else write=null;
             }
             if(write==null && telemetry==null){fail("BRAK USŁUGI DISPLAY / TELEMETRII");return;}
+            if(wasRecovery) recoveryEvent(telemetry==null?"REDISCOVERY: NADAL BRAK READ":"REDISCOVERY: ODNALEZIONO READ");
+            nextTelemetryRecoveryAt=SystemClock.elapsedRealtime()+(wasRecovery?TelemetryRecoveryPolicy.RETRY_MS:TelemetryRecoveryPolicy.INITIAL_MS);
             if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
             rememberPeer();
             failures=0;scanFailures=0;ready=true;busy=false;
-            queue.clear();
+            if(!wasRecovery)queue.clear();
             lastTelemetryPoll=0L;
             String mode=write==null?"READ ONLY":telemetry==null?"DISPLAY / BRAK USŁUGI TELEMETRII":"DISPLAY + TELEMETRIA";
             context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_mode",mode).apply();
             if(write!=null){
                 log("BLE OK ZAFIRA-DISPLAY / WRITE="+(writeType==1?"NO_RESPONSE":"DEFAULT"));
-                notifyReady.run();
+                if(!wasRecovery)notifyReady.run();
             }else log("BLE OK ZAFIRA-TELEMETRY / READ ONLY");
             if(telemetry!=null)pollTelemetry();
             sendNext();
@@ -273,6 +301,45 @@ final class BleDisplayClient {
             else fail("BLE WRITE STATUS "+status);
         });}
     };
+    private void recordGattServices(BluetoothGatt source){
+        StringBuilder list=new StringBuilder();
+        for(BluetoothGattService service:source.getServices()){
+            if(list.length()>0)list.append(" | ");
+            list.append(service.getUuid()).append(":");
+            for(BluetoothGattCharacteristic ch:service.getCharacteristics())
+                list.append(" ").append(ch.getUuid()).append("(0x").append(Integer.toHexString(ch.getProperties())).append(")");
+        }
+        context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_gatt",list.toString()).apply();
+    }
+    private void recoveryEvent(String message){
+        context.getSharedPreferences("krupas_diag",0).edit().putString("telemetry_recovery",message)
+            .putInt("telemetry_recovery_count",telemetryRecoveryAttempts).apply();
+        AccessHealth.event(context,"BLE TELEMETRY "+message);
+    }
+    private void recoverMissingTelemetry(long now){
+        if(!TelemetryRecoveryPolicy.due(now,nextTelemetryRecoveryAt,ready,telemetry!=null,busy,readingTelemetry,rediscoveringTelemetry,queue.isEmpty()) || gatt==null)return;
+        telemetryRecoveryAttempts++;
+        nextTelemetryRecoveryAt=now+TelemetryRecoveryPolicy.RETRY_MS;
+        // A periodic reconnect is a fallback, not a tight retry loop. Never
+        // discard pending media/phone writes; skip the remembered peer once.
+        if(telemetryRecoveryAttempts%3==0 && now-lastRecoveryReconnect>=TelemetryRecoveryPolicy.RECONNECT_MS){
+            lastRecoveryReconnect=now;forceScan=true;
+            recoveryEvent("BRAK READ / KONTROLOWANE PONOWNE POLACZENIE");
+            fail("TELEMETRY SERVICE RECOVERY");return;
+        }
+        rediscoveringTelemetry=true;
+        final BluetoothGatt current=gatt;
+        recoveryEvent("PONOWNE WYKRYWANIE USLUG GATT");
+        try{
+            if(!current.discoverServices()){
+                rediscoveringTelemetry=false;recoveryEvent("REDISCOVERY FALSE");sendNext();return;
+            }
+            rediscoveryTimeout=()->{if(gatt==current && rediscoveringTelemetry){recoveryEvent("REDISCOVERY TIMEOUT");fail("TELEMETRY DISCOVERY TIMEOUT");}};
+            h.postDelayed(rediscoveryTimeout,6000);
+        }catch(Exception ex){
+            rediscoveringTelemetry=false;recoveryEvent("REDISCOVERY "+ex.getClass().getSimpleName());sendNext();
+        }
+    }
     private void rememberPeer(){
         if(BluetoothAdapter.checkBluetoothAddress(candidateAddress))context.getSharedPreferences("krupas_config",0).edit().putString("verified_ble_peer",candidateAddress).apply();
     }
@@ -299,22 +366,30 @@ final class BleDisplayClient {
         if(telemetryTimeout!=null)h.removeCallbacks(telemetryTimeout);
         telemetryTimeout=null;
         if(status!=BluetoothGatt.GATT_SUCCESS||value==null){
+            telemetryReadErrors++;consecutiveReadErrors++;
+            context.getSharedPreferences("krupas_diag",0).edit().putInt("telemetry_read_errors",telemetryReadErrors).putString("telemetry_read_result","GATT ERROR "+status).apply();
             if(write==null){fail("TELEMETRY GATT "+status);return;}
+            long errorNow=SystemClock.elapsedRealtime();
+            if(consecutiveReadErrors>=3 && queue.isEmpty() && errorNow-lastRecoveryReconnect>=TelemetryRecoveryPolicy.RECONNECT_MS){
+                lastRecoveryReconnect=errorNow;forceScan=true;recoveryEvent("3 BLEDY READ / PONOWNE POLACZENIE");fail("TELEMETRY READ RECOVERY");return;
+            }
             context.getSharedPreferences("krupas_diag",0).edit().remove("telemetry_at").remove("media_off_since").apply();
             offSince=-1L;previousTelemetryAt=-1L;
             telemetryTask=this::pollTelemetry;h.postDelayed(telemetryTask,1000);sendNext();return;
         }
         String raw=new String(value,StandardCharsets.US_ASCII).trim();
         java.util.regex.Matcher m=TELEMETRY_FORMAT.matcher(raw);
-        String media="U",temp="--";int quality=0;
+        String media="U",temp="--";int quality=0;boolean parsed=false;
         if(m.matches()){
             int q=Integer.parseInt(m.group(3));
             String t=m.group(2);
             if((q==0)==t.equals("--")){
-                media=m.group(1);temp=t;quality=q;
+                media=m.group(1);temp=t;quality=q;parsed=true;
             }
         }
         long now=SystemClock.elapsedRealtime();
+        telemetryFrames++;consecutiveReadErrors=0;
+        context.getSharedPreferences("krupas_diag",0).edit().putInt("telemetry_frames",telemetryFrames).putString("telemetry_read_result",parsed?"OK / Q="+quality:"NIEPOPRAWNY FORMAT").apply();
         if("0".equals(media)&&quality==1){
             if(offSince<0L||previousTelemetryAt<0L||now-previousTelemetryAt>3500L)offSince=now;
         }else offSince=-1L;
@@ -359,7 +434,7 @@ final class BleDisplayClient {
         });
     }
     private void sendNext(){
-        if(!ready||busy||readingTelemetry||queue.isEmpty()||gatt==null||write==null)return;
+        if(!ready||busy||readingTelemetry||rediscoveringTelemetry||queue.isEmpty()||gatt==null||write==null)return;
         // Give a due telemetry read one GATT slot between media writes.
         if(telemetry!=null && SystemClock.elapsedRealtime()-lastTelemetryPoll>=1000L){
             if(telemetryTask!=null)h.removeCallbacks(telemetryTask);
@@ -407,6 +482,7 @@ final class BleDisplayClient {
         if(running && now-lastHealthCheck>=3500L){
             lastHealthCheck=now;
             resume();
+            recoverMissingTelemetry(now);
         }
         if(ready&&busy) {
             // Guard only an actual stuck write: timestamps updated on enqueue below.
@@ -433,7 +509,9 @@ final class BleDisplayClient {
         h.postDelayed(retryTask,wait);
     }
     private void cleanup(){
-        ready=false;busy=false;write=null;telemetry=null;readingTelemetry=false;
+        ready=false;busy=false;write=null;telemetry=null;readingTelemetry=false;rediscoveringTelemetry=false;
+        if(rediscoveryTimeout!=null)h.removeCallbacks(rediscoveryTimeout);
+        rediscoveryTimeout=null;consecutiveReadErrors=0;
         if(telemetryTask!=null)h.removeCallbacks(telemetryTask);
         if(telemetryTimeout!=null)h.removeCallbacks(telemetryTimeout);
         telemetryTask=null;telemetryTimeout=null;offSince=-1L;previousTelemetryAt=-1L;

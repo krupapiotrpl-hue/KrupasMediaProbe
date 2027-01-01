@@ -227,6 +227,9 @@ public final class MainActivity extends Activity {
                 "AUTOSTART: "+d.getString("autostart","BRAK")+"\n"+
                 "AUTOSTART AWARYJNY: "+d.getString("recovery_scheduler","BRAK")+"\n"+
                 "TRYB TELEMETRII: "+d.getString("telemetry_mode","BRAK")+"\n"+
+                "ODZYSKIWANIE TELEMETRII: "+d.getString("telemetry_recovery","—")+" / PROBY="+d.getInt("telemetry_recovery_count",0)+"\n"+
+                "ODCZYT TELEMETRII: "+d.getString("telemetry_read_result","—")+" / RAMKI="+d.getInt("telemetry_frames",0)+" / BLEDY="+d.getInt("telemetry_read_errors",0)+"\n"+
+                "USLUGI GATT: "+d.getString("telemetry_gatt","—")+"\n"+
                 "HISTORIA DOSTĘPU (czas UTC ms / uptime ms):\n"+
                 getSharedPreferences("krupas_access_health",0).getString("events", "brak")+"\n"+
                 "FM STEREO/MONO / PTY / TP / TA (z UI): "+fm.getString("ui_indicators","BRAK ODCZYTU")+"\n"+
