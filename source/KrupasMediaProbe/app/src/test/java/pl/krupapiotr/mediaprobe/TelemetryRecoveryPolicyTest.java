@@ -3,6 +3,11 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TelemetryRecoveryPolicyTest {
+    @Test public void preserveWorkingDisplayWithoutOptionalRead(){
+        assertTrue(TelemetryRecoveryPolicy.keepDisplayOnly(true,false));
+        assertFalse(TelemetryRecoveryPolicy.keepDisplayOnly(true,true));
+        assertFalse(TelemetryRecoveryPolicy.keepDisplayOnly(false,false));
+    }
     @Test public void onlyMissingIdleLinkAfterDeadline(){
         assertFalse(TelemetryRecoveryPolicy.due(9,10,true,false,false,false,false,true));
         assertTrue(TelemetryRecoveryPolicy.due(10,10,true,false,false,false,false,true));
