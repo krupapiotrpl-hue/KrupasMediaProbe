@@ -777,6 +777,12 @@ public final class MediaBridgeService extends Service {
     private final BroadcastReceiver musicReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(i==null)return;
+            // Queue updates describe upcoming items, not current playback.
+            if ("com.android.music.queuechanged".equals(i.getAction())) return;
+            if ("com.android.music.playbackcomplete".equals(i.getAction())) {
+                getSharedPreferences("krupas_legacy",0).edit().clear().apply();
+                return;
+            }
             Bundle b=i.getExtras();
             if(b==null)return;
             String title=SourceRouter.clean(first(b,"track","title","song"));
