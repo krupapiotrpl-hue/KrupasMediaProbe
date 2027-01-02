@@ -261,7 +261,9 @@ final class BleDisplayClient {
                 else write=null;
             }
             if(write==null && telemetry==null){fail("BRAK USŁUGI DISPLAY / TELEMETRII");return;}
-            if(wasRecovery) recoveryEvent(telemetry==null?"REDISCOVERY: NADAL BRAK READ":"REDISCOVERY: ODNALEZIONO READ");
+            if(TelemetryRecoveryPolicy.keepDisplayOnly(write!=null,telemetry!=null)) {
+                recoveryEvent("BRAK READ / TRYB DISPLAY ONLY / BEZ ROZLACZANIA");
+            } else if(wasRecovery) recoveryEvent(telemetry==null?"REDISCOVERY: NADAL BRAK READ":"REDISCOVERY: ODNALEZIONO READ");
             nextTelemetryRecoveryAt=SystemClock.elapsedRealtime()+(wasRecovery?TelemetryRecoveryPolicy.RETRY_MS:TelemetryRecoveryPolicy.INITIAL_MS);
             if(timeoutTask!=null)h.removeCallbacks(timeoutTask);
             rememberPeer();
@@ -317,6 +319,7 @@ final class BleDisplayClient {
         AccessHealth.event(context,"BLE TELEMETRY "+message);
     }
     private void recoverMissingTelemetry(long now){
+        if(TelemetryRecoveryPolicy.keepDisplayOnly(write!=null,telemetry!=null))return;
         if(!TelemetryRecoveryPolicy.due(now,nextTelemetryRecoveryAt,ready,telemetry!=null,busy,readingTelemetry,rediscoveringTelemetry,queue.isEmpty()) || gatt==null)return;
         telemetryRecoveryAttempts++;
         nextTelemetryRecoveryAt=now+TelemetryRecoveryPolicy.RETRY_MS;
