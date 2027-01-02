@@ -8,7 +8,8 @@ package pl.krupapiotr.mediaprobe;
  * All timestamps are wall-clock milliseconds, consistent with call observers.
  */
 final class CallStatusTracker {
-    static final long EVIDENCE_GRACE_MS = 8_000L;
+    static final long EVIDENCE_GRACE_MS = 45_000L;
+    static final long GPT_NO_AUDIO_GRACE_MS = 8_000L;
     // K706 reports the same generic communication audio for a hidden OEM
     // phone call and GPT Voice. Without a fresh phone signal, never latch T|.
     static final long SHARED_AUDIO_GRACE_MS = 45_000L;
@@ -68,11 +69,12 @@ final class CallStatusTracker {
                 // Shared voice audio may hold an existing call, not open one,
                 // or restart this deadline on every audio sample.
                 reason = "PODTRZYMANIE - WSPOLNE AUDIO GPT/BT";
-            } else if (missingMs >= EVIDENCE_GRACE_MS) {
+            } else if (missingMs >= (gptVoice ? (phoneAudio ? SHARED_AUDIO_GRACE_MS : GPT_NO_AUDIO_GRACE_MS) : EVIDENCE_GRACE_MS)) {
                 active = false;
                 reason = phoneAudio && gptVoice ?
                         "WYGASZONO - BRAK POTWIERDZENIA TELEFONU PRZEZ 45 S" :
-                        "WYGASZONO - BRAK POTWIERDZENIA PRZEZ 8 S";
+                        (gptVoice ? "WYGASZONO - BRAK POTWIERDZENIA PRZEZ 8 S (GPT)" :
+                        "WYGASZONO - BRAK POTWIERDZENIA PRZEZ 45 S");
             } else {
                 reason = "PODTRZYMANIE - BRAK NOWEGO SYGNALU";
             }
