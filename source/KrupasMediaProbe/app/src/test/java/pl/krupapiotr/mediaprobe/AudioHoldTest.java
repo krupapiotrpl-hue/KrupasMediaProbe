@@ -42,7 +42,9 @@ public class AudioHoldTest {
             assertTrue(call.update(now, false, 0, true, false));
         }
         assertTrue(call.update(68999, false, 0, false, false));
-        assertFalse(call.update(69000, false, 0, false, false));
+        assertTrue(call.update(69000, false, 0, false, false));
+        assertTrue(call.update(105999, false, 0, false, false));
+        assertFalse(call.update(106000, false, 0, false, false));
     }
 
     @Test public void lossOfSharedAudioRestoresShortGrace() {
