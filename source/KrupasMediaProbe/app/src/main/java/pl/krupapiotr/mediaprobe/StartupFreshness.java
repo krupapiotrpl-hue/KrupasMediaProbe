@@ -14,7 +14,9 @@ final class StartupFreshness {
     }
     static String radioLabel(String mediaPkg,String uiPkg,boolean visible,String ui,String snapshot){
         boolean same=mediaPkg.equals(uiPkg);
-        if(same && visible && !ui.isEmpty())return ui;
+        // An empty visible NavRadio label can be intentional during a retune.
+        // Session metadata has no frequency and can still describe the old station.
+        if (same && visible && (!ui.isEmpty() || SourceRouter.isNavRadioPackage(uiPkg))) return ui;
         if(!snapshot.isEmpty())return snapshot;
         return same ? ui : "";
     }

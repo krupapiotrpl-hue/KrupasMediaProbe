@@ -14,6 +14,12 @@ public class StartupFreshnessTest {
         assertEquals("STATION",StartupFreshness.radioLabel("nav","nav",true,"STATION","RDS"));
         assertEquals("",StartupFreshness.radioLabel("other","nav",true,"OLD",""));
     }
+    @Test public void visibleNavRadioRetuneRejectsPreviousSessionTitle(){
+        String pkg = "com.navimods.radio";
+        assertEquals("", StartupFreshness.radioLabel(pkg, pkg, true, "", "OLD"));
+        assertEquals("NEW", StartupFreshness.radioLabel(pkg, pkg, true, "NEW", "OLD"));
+        assertEquals("CURRENT", StartupFreshness.radioLabel(pkg, pkg, false, "", "CURRENT"));
+    }
     @Test public void wakeResetsFmHold(){
         FmHoldPolicy f=new FmHoldPolicy();
         f.update(1,true,false,false);assertTrue(f.update(2,false,false,false));
