@@ -17,7 +17,8 @@ public class CallWindowLeaseTest {
             assertTrue(c.update(n,false,0,false,false,false,w.fresh(n)));
         }
         w.beginScan(); w.observe(181000,"systemui:3",false,true); assertFalse(w.fresh(181000));
-        assertFalse(c.update(190000,false,0,false,false,false,false));
+        assertTrue(c.update(190000,false,0,false,false,false,false));
+        assertFalse(c.update(224000,false,0,false,false,false,false));
     }
     @Test public void explicitEndBeatsVisiblePanel() {
         CallStatusTracker c=new CallStatusTracker();
