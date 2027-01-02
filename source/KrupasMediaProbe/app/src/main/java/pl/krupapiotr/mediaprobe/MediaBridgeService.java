@@ -408,7 +408,7 @@ public final class MediaBridgeService extends Service {
         // A generic OEM screen can show an end label while a real call is still active.
         // Do not let weak UI end evidence override a current strong call signal.
         long uiEndAt = VoiceOverlayPolicy.uiEndEvidence(phoneUi.getLong("ended_seen",0),
-                hfpActive, localCall, audioInCall, audioCandidate && phoneWindow, gptVoice);
+                hfpActive, localCall, audioInCall);
         long hfpEndAt = hfpActive || localCall ? 0L : (hfp==null?0:hfp.endedAt());
         long localEndAt = localCall || hfpActive ? 0L : (phone==null?0:phone.endedAt());
         long endAt = Math.max(uiEndAt, Math.max(hfpEndAt, localEndAt));

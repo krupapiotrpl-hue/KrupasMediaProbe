@@ -11,10 +11,9 @@ final class VoiceOverlayPolicy {
         return audio && !gpt;
     }
 
-    static long uiEndEvidence(long endedAt, boolean hfp, boolean local,
-                              boolean inCall, boolean audio, boolean gpt) {
-        // GPT voice can leave generic audio active after an OEM hang-up.
-        // Only independent phone evidence can suppress the UI end in that case.
-        return hfp || local || inCall || (audio && !gpt) ? 0L : endedAt;
+    static long uiEndEvidence(long endedAt, boolean hfp, boolean local, boolean inCall) {
+        // Generic communication audio can outlive the call. Only independent
+        // phone evidence may override an explicit end from the OEM call screen.
+        return hfp || local || inCall ? 0L : endedAt;
     }
 }

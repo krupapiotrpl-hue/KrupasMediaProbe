@@ -24,6 +24,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Iterator;
 import java.util.UUID;
 
 /** Self-healing BLE GATT client, independent of FM/MP3 routing. */
@@ -426,6 +427,11 @@ final class BleDisplayClient {
             // Fresh state is resent by MediaBridgeService after reconnect.
             // Old media/stop frames must never outlive the BLE connection.
             if(!ready || write==null)return;
+            if ("PHONE:OFF".equals(s)) {
+                enqueuePhoneEnd();
+                sendNext();
+                return;
+            }
             if(s.equals(queue.peekLast()))return;
             if(queue.size()>=20){
                 // Do not remove an in-flight confirmed write.
@@ -436,10 +442,22 @@ final class BleDisplayClient {
             sendNext();
         });
     }
+    private void enqueuePhoneEnd() {
+        // The outstanding GATT write still owns the first entry until its callback.
+        String inFlight = busy ? queue.pollFirst() : null;
+        for (Iterator<String> frames = queue.iterator(); frames.hasNext(); ) {
+            if (frames.next().startsWith("PHONE:")) frames.remove();
+        }
+        if (!"PHONE:OFF".equals(inFlight)) queue.addFirst("PHONE:OFF");
+        if (inFlight != null) queue.addFirst(inFlight);
+        if (queue.size() > 20) queue.removeLast();
+    }
+
     private void sendNext(){
         if(!ready||busy||readingTelemetry||rediscoveringTelemetry||queue.isEmpty()||gatt==null||write==null)return;
-        // Give a due telemetry read one GATT slot between media writes.
-        if(telemetry!=null && SystemClock.elapsedRealtime()-lastTelemetryPoll>=1000L){
+        // A due telemetry read can wait one write when the call has just ended.
+        if(!"PHONE:OFF".equals(queue.peekFirst()) && telemetry!=null
+                && SystemClock.elapsedRealtime()-lastTelemetryPoll>=1000L){
             if(telemetryTask!=null)h.removeCallbacks(telemetryTask);
             pollTelemetry();return;
         }
@@ -455,7 +473,9 @@ final class BleDisplayClient {
                 ok=gatt.writeCharacteristic(write);
             }
             if(!ok){busy=false;fail("BLE WRITE FALSE");return;}
-            context.getSharedPreferences("krupas_diag",0).edit().putString("last_tx",queue.peekFirst()).apply();
+            String sent = queue.peekFirst();
+            String diagnostic = sent.startsWith("PHONE:") && !sent.equals("PHONE:OFF") ? "PHONE" : sent;
+            context.getSharedPreferences("krupas_diag",0).edit().putString("last_tx",diagnostic).apply();
             if(writeType==BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE){
                 final BluetoothGatt sentOn=gatt;
                 h.postDelayed(()->{

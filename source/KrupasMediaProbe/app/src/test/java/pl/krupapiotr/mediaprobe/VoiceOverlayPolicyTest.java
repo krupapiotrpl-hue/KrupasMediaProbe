@@ -21,16 +21,22 @@ public class VoiceOverlayPolicyTest {
         assertTrue(VoiceOverlayPolicy.phoneEvidence(false,false,false,false,true,false,false));
     }
 
-    @Test public void oemEndIsNotMaskedByGptAudio(){
-        assertEquals(12000L, VoiceOverlayPolicy.uiEndEvidence(
-                12000L, false, false, false, true, true));
+    @Test public void explicitOemEndWithNoIndependentActiveCallIsAccepted(){
+        assertEquals(12000L, VoiceOverlayPolicy.uiEndEvidence(12000L, false, false, false));
+    }
+    @Test public void explicitEndClosesOverlayWhileGenericAudioRemainsActive(){
+        CallStatusTracker tracker = new CallStatusTracker();
+        assertTrue(tracker.update(1000L, true, 0L));
+        long end = VoiceOverlayPolicy.uiEndEvidence(2000L, false, false, false);
+        assertFalse(tracker.update(2000L, true, end, true, false));
+        assertFalse(tracker.update(2500L, true, end, true, false));
     }
     @Test public void realPhoneEvidenceStillTakesPrecedenceOverUiEnd(){
         assertEquals(0L, VoiceOverlayPolicy.uiEndEvidence(
-                12000L, true, false, false, true, true));
+                12000L, true, false, false));
         assertEquals(0L, VoiceOverlayPolicy.uiEndEvidence(
-                12000L, false, true, false, true, true));
+                12000L, false, true, false));
         assertEquals(0L, VoiceOverlayPolicy.uiEndEvidence(
-                12000L, false, false, true, true, true));
+                12000L, false, false, true));
     }
 }
