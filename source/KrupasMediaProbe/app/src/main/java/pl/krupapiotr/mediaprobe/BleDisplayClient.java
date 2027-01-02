@@ -434,8 +434,8 @@ final class BleDisplayClient {
             }
             if(s.equals(queue.peekLast()))return;
             if(queue.size()>=20){
-                // Do not remove an in-flight confirmed write.
-                if(busy)return;
+                // Keep the in-flight frame and a queued call end under backpressure.
+                if(busy || "PHONE:OFF".equals(queue.peekFirst()))return;
                 queue.clear();
             }
             queue.addLast(s);

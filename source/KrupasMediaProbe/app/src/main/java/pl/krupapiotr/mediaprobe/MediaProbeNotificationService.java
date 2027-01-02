@@ -174,6 +174,7 @@ public class MediaProbeNotificationService extends NotificationListenerService {
                     && !upper.equals("USB") && !upper.equals("MP3")) {
                 getSharedPreferences("krupas_mp3_notification",MODE_PRIVATE).edit()
                         .putString("pkg",pkg).putString("title",candidate)
+                        .putString("notification_key", sbn.getKey())
                         .putLong("seen",System.currentTimeMillis()).apply();
             }
         }
@@ -192,7 +193,11 @@ public class MediaProbeNotificationService extends NotificationListenerService {
     @Override public void onNotificationRemoved(StatusBarNotification sbn) {
         if(sbn==null)return;
         android.content.SharedPreferences p=getSharedPreferences("krupas_mp3_notification",MODE_PRIVATE);
-        if(sbn.getPackageName().equals(p.getString("pkg","")))p.edit().remove("title").remove("seen").apply();
+        String key = p.getString("notification_key", null);
+        boolean matches = key != null ? key.equals(sbn.getKey()) : sbn.getPackageName().equals(p.getString("pkg", ""));
+        if (matches) {
+            p.edit().remove("notification_key").remove("title").remove("seen").apply();
+        }
     }
 
     private static String text(Bundle b, String key) {
