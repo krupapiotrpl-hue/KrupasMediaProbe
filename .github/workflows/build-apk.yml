@@ -1,7 +1,7 @@
-name: KRUPAS Media Pro 1.3.68 CALL-BLE TEST
+name: KRUPAS Media Pro 1.3.69 NAVRADIO-LABELS TEST
 on:
   push:
-    branches: ['fix/kmp-1368-call-ble-stability-20270102']
+    branches: ['fix/kmp-1369-navradio-labels-20270102']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,20 +25,20 @@ jobs:
         run: gradle -p source/KrupasMediaProbe testDebugUnitTest assembleDebug assembleRelease --no-daemon --console=plain --stacktrace
       - name: Verify test APK and export unsigned aligned release for private signing
         run: |
-          cp source/KrupasMediaProbe/app/build/outputs/apk/debug/app-debug.apk KMP-1.3.68-CALL-BLE-DEBUG.apk
-          cp source/KrupasMediaProbe/app/build/outputs/apk/release/app-release-unsigned.apk KMP-1.3.68-CALL-BLE-UNSIGNED.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KMP-1.3.68-CALL-BLE-DEBUG.apk
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 KMP-1.3.68-CALL-BLE-UNSIGNED.apk
-          sha256sum KMP-1.3.68*.apk > SHA256SUMS.txt
+          cp source/KrupasMediaProbe/app/build/outputs/apk/debug/app-debug.apk KMP-1.3.69-NAVRADIO-LABELS-DEBUG.apk
+          cp source/KrupasMediaProbe/app/build/outputs/apk/release/app-release-unsigned.apk KMP-1.3.69-NAVRADIO-LABELS-UNSIGNED.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose KMP-1.3.69-NAVRADIO-LABELS-DEBUG.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 KMP-1.3.69-NAVRADIO-LABELS-UNSIGNED.apk
+          sha256sum KMP-1.3.69*.apk > SHA256SUMS.txt
           echo KMP_UNSIGNED_B64_BEGIN
-          base64 -w 76 KMP-1.3.68-CALL-BLE-UNSIGNED.apk
+          base64 -w 76 KMP-1.3.69-NAVRADIO-LABELS-UNSIGNED.apk
           echo KMP_UNSIGNED_B64_END
       - uses: actions/upload-artifact@v4
         with:
-          name: KMP-1.3.68-CALL-BLE-TEST
+          name: KMP-1.3.69-NAVRADIO-LABELS-TEST
           path: |
-            KMP-1.3.68-CALL-BLE-DEBUG.apk
-            KMP-1.3.68-CALL-BLE-UNSIGNED.apk
+            KMP-1.3.69-NAVRADIO-LABELS-DEBUG.apk
+            KMP-1.3.69-NAVRADIO-LABELS-UNSIGNED.apk
             SHA256SUMS.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

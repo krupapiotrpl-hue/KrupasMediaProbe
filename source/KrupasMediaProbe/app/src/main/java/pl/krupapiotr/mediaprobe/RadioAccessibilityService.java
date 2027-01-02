@@ -151,7 +151,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
 
         List<String> strings = new ArrayList<>();
         List<String> screenLabels = new ArrayList<>();
-        List<String> eventLabels = new ArrayList<>();
+        boolean navRadio = SourceRouter.isNavRadioPackage(pkg);
         FmIndicatorPolicy fmStatus = new FmIndicatorPolicy();
         java.util.TreeSet<String> fmNodes = new java.util.TreeSet<>();
         boolean traceFm = radio && FmTrace.active(this);
@@ -160,9 +160,9 @@ public final class RadioAccessibilityService extends AccessibilityService {
         if (event != null) {
             if (event.getText() != null)
                 for (CharSequence text : event.getText())
-                    if (text != null) { addUnique(strings, text.toString()); addRadioLabel(eventLabels, radio, text.toString()); }
+                    if (text != null) addUnique(strings, text.toString());
             if (event.getContentDescription() != null)
-                { addUnique(strings, event.getContentDescription().toString()); addRadioLabel(eventLabels, radio, event.getContentDescription().toString()); }
+                addUnique(strings, event.getContentDescription().toString());
         }
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
         if (root != null) queue.add(root);
@@ -182,8 +182,15 @@ public final class RadioAccessibilityService extends AccessibilityService {
                     if (!detail.isEmpty() && fmNodes.size() < 24) fmNodes.add(detail);
                 }
             }
-            if (node.getText() != null) { addUnique(strings, node.getText().toString()); addRadioLabel(screenLabels, radio, node.getText().toString()); }
-            if (node.getContentDescription() != null) { addUnique(strings, node.getContentDescription().toString()); addRadioLabel(screenLabels, radio, node.getContentDescription().toString()); }
+            boolean visibleLabel = !navRadio || node.isVisibleToUser();
+            if (node.getText() != null) {
+                addUnique(strings, node.getText().toString());
+                if (visibleLabel) addRadioLabel(screenLabels, radio, node.getText().toString());
+            }
+            if (node.getContentDescription() != null) {
+                addUnique(strings, node.getContentDescription().toString());
+                if (visibleLabel) addRadioLabel(screenLabels, radio, node.getContentDescription().toString());
+            }
             for (int i = 0; i < node.getChildCount(); i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child != null) queue.add(child);
@@ -229,7 +236,7 @@ public final class RadioAccessibilityService extends AccessibilityService {
         }
 
         String freq = "";
-        for (String item : strings) {
+        for (String item : navRadio ? screenLabels : strings) {
             String detected = SourceRouter.frequency(item);
             if (!detected.isEmpty()) { freq = detected; break; }
         }
@@ -268,15 +275,6 @@ public final class RadioAccessibilityService extends AccessibilityService {
         for (String item : labels) {
             if (!SourceRouter.sameRadioLabel(item, station)) { rds = item; break; }
         }
-        // Some radio builds expose the second line only in accessibility events.
-        if (rds.isEmpty() && !station.isEmpty()) {
-            for (String item : eventLabels) {
-                if (SourceRouter.validStation(item) && !SourceRouter.sameRadioLabel(item, station)
-                        && !item.equalsIgnoreCase("NavRadio") && !item.equalsIgnoreCase("NavRadio+")) {
-                    rds = item; break;
-                }
-            }
-        }
         String blocked = pref.getString("oem_blocked_station", "");
         if (oem) {
             // Do not take station identity from event text or a secondary preset.
@@ -288,7 +286,27 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 blocked = "";
             rds = ""; // OEM station name has priority; NavRadio rotation stays unchanged.
         }
-        String resolvedStation = !station.isEmpty() ? station : (newStation || oem ? "" : previousStation);
+        String navBlockedStation = "";
+        String navBlockedRds = "";
+        if (navRadio && !packageChanged) {
+            navBlockedStation = pref.getString("nav_blocked_station", "");
+            navBlockedRds = pref.getString("nav_blocked_rds", "");
+            if (tuned) {
+                // A retune can update the frequency before either text field.
+                if (!previousStation.isEmpty()) navBlockedStation = previousStation;
+                String previousRds = pref.getString("rds", "");
+                if (!previousRds.isEmpty()) navBlockedRds = previousRds;
+            }
+            if (SourceRouter.sameRadioLabel(station, navBlockedStation)
+                    || SourceRouter.sameRadioLabel(station, navBlockedRds)) {
+                station = "";
+            }
+            if (station.isEmpty() || SourceRouter.sameRadioLabel(rds, navBlockedStation)
+                    || SourceRouter.sameRadioLabel(rds, navBlockedRds)) {
+                rds = "";
+            }
+        }
+        String resolvedStation = station;
         boolean stationChanged = !previousStation.isEmpty() && !resolvedStation.isEmpty()
                 && !SourceRouter.sameRadioLabel(previousStation, resolvedStation);
         rds = SourceRouter.cleanRds(rds);
@@ -337,7 +355,9 @@ public final class RadioAccessibilityService extends AccessibilityService {
                 .putString("nodes", strings.toString())
                 .putBoolean("visible", true)
                 .putString("station", resolvedStation)
-                .putString("oem_blocked_station", oem ? blocked : "");
+                .putString("oem_blocked_station", oem ? blocked : "")
+                .putString("nav_blocked_station", navBlockedStation)
+                .putString("nav_blocked_rds", navBlockedRds);
         if (newStation || stationChanged || oem) {
             // Require a fresh unambiguous observation after changing station.
             e.remove("rds").remove("rds_seen");
